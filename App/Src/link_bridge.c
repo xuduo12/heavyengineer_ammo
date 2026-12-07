@@ -72,10 +72,10 @@ static void build_feedback(gimbal_link_feedback_t *fb, uint32_t now)
         fb->flags |= (uint8_t)GIMBAL_LINK_PITCH1_READY;
         fb->pitch1_deg = data_motor.Pit_motor_measure.pos;
     }
-    if (data_motor.Pit2_motor_measure.id != 0 || data_motor.Pit2_motor_measure.p_int != 0)
+    if (data_motor.Pit2_motor_measure.id != 0 || data_motor.Pit_motor_measure.p_int != 0)
     {
         fb->flags |= (uint8_t)GIMBAL_LINK_PITCH2_READY;
-        fb->pitch2_deg = data_motor.Pit2_motor_measure.pos;
+        fb->pitch2_deg = data_motor.Pit_motor_measure[1].pos;
     }
 
     /* yaw: 优先 IMU 累计角，其次电机编码器 */
