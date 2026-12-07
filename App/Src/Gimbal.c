@@ -37,7 +37,8 @@ void Gimbal_Task(void const * argument)
      *   status 变化决定进哪个过渡态/稳态, pos 决定过渡态何时结束
      */
     static uint8_t last_status = 0;
-
+    DM_motor_enable(&hcan1, 0x1);
+    DM_motor_enable(&hcan1, 0x2);
     while (1)
     {
     uint8_t status = VT13_data_rc.status_gimbal;
@@ -46,8 +47,8 @@ void Gimbal_Task(void const * argument)
     switch (gimbal_mode)
     {
         case GIMBAL_MODE_ZERO:
-            DM_motor_disable(&hcan1, 0x1);
-            DM_motor_disable(&hcan1, 0x2);
+            DM_motor_enable(&hcan1, 0x1);
+            DM_motor_enable(&hcan1, 0x2);
             /* 变 1 往回走进 BACK2FRONT, 变 2 直接对齐 BACK */
             if (status != last_status)
             {
