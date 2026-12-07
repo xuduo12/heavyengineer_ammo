@@ -117,7 +117,7 @@ void Gimbal_Task(void const * argument)
             /* 往回走到 pos < 0 后落到 FRONT */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
-            DM_motor_MIT_ctrl(&hcan1, 0x1, 0.0f, 0, 5.0f, 4.0f, -0.5f);
+            DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 5.0f, 5.0f, -0.5f);
             DM_motor_MIT_ctrl(&hcan1, 0x2, -0.06313f, -0.1f, 5.0f, 5.0f, -0.8f);
             if (pos < 0.055f)
             {
