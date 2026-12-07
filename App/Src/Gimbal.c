@@ -122,7 +122,7 @@ void Gimbal_Task(void const * argument)
                 /* 过渡中改拨: 变 2 直接对齐 BACK, 变 0 停 */
                 if (status == 2)
                 {
-                    gimbal_mode = GIMBAL_MODE_BACK;
+                    gimbal_mode = GIMBAL_MODE_FRONT2BACK;
                 }
                 else if (status == 0)
                 {
@@ -150,7 +150,7 @@ void Gimbal_Task(void const * argument)
                 }
                 else if (status == 1)
                 {
-                    gimbal_mode = GIMBAL_MODE_FRONT;
+                    gimbal_mode = GIMBAL_MODE_BACK2FRONT;
                 }
             }
             break;
