@@ -190,7 +190,7 @@ void Gimbal_Task(void const * argument)
             /* 往后走到 pos > 1.1 后落到 BACK */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
-            DM_motor_MIT_ctrl(&hcan1, 0x1, f2b_target, 0, 4.0f, 1.0f, 0);
+            DM_motor_MIT_ctrl(&hcan1, 0x1, 1.15988f, 0, 4.0f, 1.0f, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 7.0f, 4.0f, 0.8f);
             if (pos > 1.1f)
             {
