@@ -119,7 +119,7 @@ void Gimbal_Task(void const * argument)
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536f, -0.1f, 5.0f, 5.0f, -0.8f);
-            if (pos < 0.04f)
+            if (pos < 0.055f)
             {
                 gimbal_mode = GIMBAL_MODE_FRONT;
             }
@@ -165,7 +165,7 @@ void Gimbal_Task(void const * argument)
             /* 吊射: pitch0 到 0.34, pitch1 到 BACK 角度 */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
-            DM_motor_MIT_ctrl(&hcan1, 0x1, 0.3378f, 0, 150.0f, 2.0f, -1.5f);
+            DM_motor_MIT_ctrl(&hcan1, 0x1, 0.3378f, 0, 120.0f, 2.0f, -1.5f);
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0, 500.0f, 5.0f, 3.5f);
             /* status_ammo 退出 1 时回到 ZERO, 等云台状态机重新分配 */
             if (VT13_data_rc.status_ammo == 0)
