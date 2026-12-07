@@ -105,24 +105,28 @@ void Gimbal_Task(void const * argument)
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             {
                 /* 摇杆积分出的是"相对进入 BACK 时的 IMU 角度偏移量", 单位: 度
-                 * 电机位置是弧度, 所以要先换算: 偏移弧度 = 偏移度 * PI / 180
-                 * 电机目标位置 = 进入时的电机位置 pos0 + 偏移弧度 */
-                float offset_rad = VT13_data_rc.angle_pitch * (3.14159265f / 180.0f);
-                float target = pitch_pos0 + offset_rad;
+                 * 电机位置是弧度: 偏移弧度 = 偏移度 * PI / 180
+                 * 电机目标位置 = 进入时的电机位置 pos0 + 偏移弧度
+                 *
+                 * 这里只读 angle_pitch。VT13_read_data 是另一个 5ms 任务,
+                 * 若在此写回会与其积分互相覆盖导致摇杆不动。 */
+                float lo_deg = (0.27752f - pitch_pos0) * (180.0f / 3.14159265f);
+                float hi_deg = (1.31285f - pitch_pos0) * (180.0f / 3.14159265f);
+                float offset_deg = VT13_data_rc.angle_pitch;
 
-                /* 限位: 电机位置范围 0.27752 ~ 1.31285 (弧度) */
-                if (target > 1.31285f)
+                /* 只在越界时钳位(直接修正积分变量, 让它停在限位上) */
+                if (offset_deg > hi_deg)
                 {
-                    target = 1.31285f;
+                    offset_deg = hi_deg;
+                    VT13_data_rc.angle_pitch = hi_deg;
                 }
-                else if (target < 0.27752f)
+                else if (offset_deg < lo_deg)
                 {
-                    target = 0.27752f;
+                    offset_deg = lo_deg;
+                    VT13_data_rc.angle_pitch = lo_deg;
                 }
 
-                /* 限位后反算回度, 避免继续推杆时积分无限累积 */
-                VT13_data_rc.angle_pitch = (target - pitch_pos0) * (180.0f / 3.14159265f);
-
+                float target = pitch_pos0 + offset_deg * (3.14159265f / 180.0f);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, target, 0, 20.0f, 2.0f, 0);
                 (void)pitch_imu0;
             }
@@ -175,7 +179,7 @@ void Gimbal_Task(void const * argument)
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 7.0f, 4.0f, 0.8f);
-            if (pos > 1.0f)
+            if (pos > 1.1f)
             {
                 gimbal_mode = GIMBAL_MODE_BACK;
             }
