@@ -141,8 +141,6 @@ void Gimbal_Task(void const * argument)
 
                 float target = pitch_pos0 + offset_deg * (3.14159265f / 180.0f);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, target, 0, 20.0f, 2.0f, 0);
-                (void)pitch_imu0;
-            }
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0, 500.0f, 5.0f, 3.5f);
             /* 变 1 往回走进 BACK2FRONT, 变 0 停 */
             if (VT13_data_rc.status_ammo == 1)
