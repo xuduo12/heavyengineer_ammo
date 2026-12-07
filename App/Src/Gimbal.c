@@ -28,17 +28,13 @@ void Gimbal_Task(void const * argument)
 {
     /* ---------------- 云台模式状态机 ----------------
      * ZERO       : 禁用两个电机(默认)
-     * FRONT      : 1 号角度 (pos1 = 0)
-     * BACK       : 2 号角度 (pos2)
-     * FRONT2BACK : 从 FRONT 往 BACK 切换的过渡态
-     * BACK2FRONT : 从 BACK 往 FRONT 切换的过渡态
+     * FRONT      : 1 号角度
+     * BACK       : 2 号角度
+     * FRONT2BACK : FRONT -> BACK 的过渡态, pos > 1.1 后落到 BACK
+     * BACK2FRONT : BACK -> FRONT 的过渡态, pos < 0.0 后落到 FRONT
      *
-     * 切换规则(status_gimbal 由遥控器拨杆给出):
-     *   0 -> 1 : 进入 BACK2FRONT, 当 pos <  0.0 后切到 FRONT
-     *   1 -> 2 : 进入 FRONT2BACK, 当 pos >  1.1 后切到 BACK
-     *   其它    : 按 status_gimbal 直接落到 ZERO / FRONT / BACK
-     *
-     * 所有切换条件都写在对应状态的 case 内部, 每个状态自带"何时离开"的判断
+     * 每个状态自己判断何时离开:
+     *   status 变化决定进哪个过渡态/稳态, pos 决定过渡态何时结束
      */
     static uint8_t last_status = 0;
 
@@ -47,22 +43,17 @@ void Gimbal_Task(void const * argument)
     uint8_t status = VT13_data_rc.status_gimbal;
     float   pos    = data_motor.Pit_motor_measure[1].pos;
 
-    /* 按当前模式输出；所有切换条件(status 跳变 / pos 到达)都写在各状态内部 */
     switch (gimbal_mode)
     {
         case GIMBAL_MODE_ZERO:
             DM_motor_disable(&hcan1, 0x1);
             DM_motor_disable(&hcan1, 0x2);
-            /* status 跳变: 0->1 进过渡态往回走, 其它直接对齐 */
+            /* 变 1 往回走进 BACK2FRONT, 变 2 直接对齐 BACK */
             if (status != last_status)
             {
-                if (last_status == 0 && status == 1)
+                if (status == 1)
                 {
                     gimbal_mode = GIMBAL_MODE_BACK2FRONT;
-                }
-                else if (status == 1)
-                {
-                    gimbal_mode = GIMBAL_MODE_FRONT;
                 }
                 else if (status == 2)
                 {
@@ -76,20 +67,16 @@ void Gimbal_Task(void const * argument)
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536f, -0.1f, 5.0f, 1.0f, -0.8f);
-            /* status 跳变: 1->2 进过渡态往后走, 其它直接对齐 */
+            /* 变 2 往后走进 FRONT2BACK, 变 0 停 */
             if (status != last_status)
             {
-                if (last_status == 1 && status == 2)
+                if (status == 2)
                 {
                     gimbal_mode = GIMBAL_MODE_FRONT2BACK;
                 }
                 else if (status == 0)
                 {
                     gimbal_mode = GIMBAL_MODE_ZERO;
-                }
-                else if (status == 2)
-                {
-                    gimbal_mode = GIMBAL_MODE_BACK;
                 }
             }
             break;
@@ -99,57 +86,57 @@ void Gimbal_Task(void const * argument)
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 5.0f, 1.0f, 0.8f);
-            /* status 跳变: 按新状态直接对齐 */
+            /* 变 1 往回走进 BACK2FRONT, 变 0 停 */
             if (status != last_status)
             {
-                if (status == 0)
+                if (status == 1)
+                {
+                    gimbal_mode = GIMBAL_MODE_BACK2FRONT;
+                }
+                else if (status == 0)
                 {
                     gimbal_mode = GIMBAL_MODE_ZERO;
-                }
-                else if (status == 1)
-                {
-                    gimbal_mode = GIMBAL_MODE_FRONT;
                 }
             }
             break;
 
         case GIMBAL_MODE_BACK2FRONT:
-            /* 从大角度往 0 走, 直到 pos < 0 再切到 FRONT */
+            /* 往回走到 pos < 0 后落到 FRONT */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536f, -0.1f, 5.0f, 1.0f, -0.8f);
-            if (status != last_status)
+            if (pos < 0.0f)
             {
-                /* 过渡中 status 又变: 按新状态直接对齐(不再进另一个过渡态) */
-                if (status == 0)
-                {
-                    gimbal_mode = GIMBAL_MODE_ZERO;
-                }
-                else if (status == 1)
-                {
-                    gimbal_mode = GIMBAL_MODE_FRONT;
-                }
-                else if (status == 2)
+                gimbal_mode = GIMBAL_MODE_FRONT;
+            }
+            else if (status != last_status)
+            {
+                /* 过渡中改拨: 变 2 直接对齐 BACK, 变 0 停 */
+                if (status == 2)
                 {
                     gimbal_mode = GIMBAL_MODE_BACK;
                 }
-            }
-            else if (pos < 0.0f)
-            {
-                gimbal_mode = GIMBAL_MODE_FRONT;
+                else if (status == 0)
+                {
+                    gimbal_mode = GIMBAL_MODE_ZERO;
+                }
             }
             break;
 
         case GIMBAL_MODE_FRONT2BACK:
-            /* 从 0 往大角度走, 直到 pos > 1.1 再切到 BACK */
+            /* 往后走到 pos > 1.1 后落到 BACK */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 5.0f, 1.0f, 0.8f);
-            if (status != last_status)
+            if (pos > 1.1f)
             {
-                /* 过渡中 status 又变: 按新状态直接对齐(不再进另一个过渡态) */
+                gimbal_mode = GIMBAL_MODE_BACK;
+            }
+            else if (status != last_status)
+            {
+                /* 过渡中改拨: 变 0 停, 变 1 直接对齐 FRONT */
                 if (status == 0)
                 {
                     gimbal_mode = GIMBAL_MODE_ZERO;
@@ -158,14 +145,6 @@ void Gimbal_Task(void const * argument)
                 {
                     gimbal_mode = GIMBAL_MODE_FRONT;
                 }
-                else if (status == 2)
-                {
-                    gimbal_mode = GIMBAL_MODE_BACK;
-                }
-            }
-            else if (pos > 1.1f)
-            {
-                gimbal_mode = GIMBAL_MODE_BACK;
             }
             break;
 
@@ -174,7 +153,6 @@ void Gimbal_Task(void const * argument)
             break;
     }
 
-    /* 只在检测到跳变时更新, 与原逻辑保持一致 */
     if (status != last_status)
     {
         last_status = status;
