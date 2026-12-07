@@ -20,11 +20,8 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
 
     /* 板间通信(0x500~0x533): 交给 RobotC2C 分片重组。
      * 中断里只复制入队, 不解码、不执行动作。 */
-    if (RobotC2C_OnCanFrame(hcan == &hcan1 ? 1U : 2U, (uint16_t)rx_header.StdId,
+    RobotC2C_OnCanFrame(hcan == &hcan1 ? 1U : 2U, (uint16_t)rx_header.StdId,
                             rx_data, (size_t)rx_header.DLC, HAL_GetTick()))
-    {
-        return;   /* 该ID归板间通信，不再当电机报文处理 */
-    }
 
     if(hcan == &hcan1)
     {//回去的id按照实际修改
