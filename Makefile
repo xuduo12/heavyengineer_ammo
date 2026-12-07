@@ -69,7 +69,6 @@ App/Src/Ammo.c \
 App/Src/Chassis.c \
 App/Src/Data.c \
 App/Src/Gimbal.c \
-App/Src/Pitch.c \
 Library/Src/dm_imu.c \
 App/Src/INS.c \
 App/Src/Status.c \
