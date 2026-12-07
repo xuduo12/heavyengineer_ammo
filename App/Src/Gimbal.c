@@ -89,14 +89,14 @@ void Gimbal_Task(void const * argument)
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
-            DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536f, -0.1f, 5.0f, 1.0f, -0.8f);
+            DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536f, -0.1f, 50.0f, 1.0f, -0.8f);
             break;
 
         case GIMBAL_MODE_BACK:
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
-            DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 5.0f, 1.0f, 0.8f);
+            DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 50.0f, 1.0f, 0.8f);
             break;
 
         case GIMBAL_MODE_BACK2FRONT:
