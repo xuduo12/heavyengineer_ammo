@@ -52,7 +52,7 @@ void Data_Task(void const * argument)
         LinkBridge_Service(HAL_GetTick());
         /* 收 0x510 命令 + 发 0x511 反馈(内部已调用 build_feedback) */
         LinkBridge_Update(HAL_GetTick());
-        osDelay(2);
+        osDelay(5);
     }
 }
 
