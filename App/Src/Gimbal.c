@@ -45,7 +45,7 @@ void Gimbal_Task(void const * argument)
     uint8_t  status = VT13_data_rc.status_gimbal;
     float    pos    = data_motor.Pit_motor_measure[1].pos;
 
-    /* 1. status_gimbal 闁告瑦鍨归弫鎾诲矗濡搫顕ч柡鍐硾閸犲懐?瑙勪亢缁绘﹢宕楅妷銉︽喛濞戞搩浜濊啯鐎??? */
+    /* 1. status_gimbal 发生变化时决定进入哪个模式 */
     if (status != last_status)
     {
         if (last_status == 0 && status == 1)
@@ -58,7 +58,7 @@ void Gimbal_Task(void const * argument)
         }
         else
         {
-            /* 闁稿繗娉涢悾鐘垫崉閸愭彃缍?(闁告凹鍋勫ú? 0): 闁烩晛鐡ㄧ敮瀵??闈涚秺缂嶅牓宕氶幍顔界獥闁哄秴娲ㄦ慨鎼佸箑? */
+            /* 其它跳变(含回 0): 直接对齐到目标状态 */
             switch (status)
             {
                 case 0:  gimbal_mode = GIMBAL_MODE_ZERO;  break;
@@ -70,7 +70,7 @@ void Gimbal_Task(void const * argument)
         last_status = status;
     }
 
-    /* 2. 閺夆晛娲﹀ù顕?骞?娴ｅ憡韬柛鎺撳閹活亪鎯勯鐣屽灱閻熸瑦甯掔?规娊宕ユ惔銈嗙ギ濞戞捁娅ｈ彊闁??? */
+    /* 2. 过渡态在到达目标角度后转为稳态 */
     if (gimbal_mode == GIMBAL_MODE_BACK2FRONT && pos < 0.0f)
     {
         gimbal_mode = GIMBAL_MODE_FRONT;
@@ -80,7 +80,7 @@ void Gimbal_Task(void const * argument)
         gimbal_mode = GIMBAL_MODE_BACK;
     }
 
-    /* 3. 闁圭ǹ顦紞瀣礈瀹ュ枺浣割嚕韫囨氨缈婚柛?? */
+    /* 3. 按当前模式输出 */
     switch (gimbal_mode)
     {
         case GIMBAL_MODE_ZERO:
@@ -103,7 +103,7 @@ void Gimbal_Task(void const * argument)
             break;
 
         case GIMBAL_MODE_BACK2FRONT:
-            /* 濞寸姴楠搁妵鍥╂喆閹烘垵顔婄???? 0 閻???, 闁烩晜娼欓崺? pos < 0 闁告劕绉冲锔剧磼? FRONT */
+            /* 从大角度往 0 走, 直到 pos < 0 再交给 FRONT */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
@@ -111,7 +111,7 @@ void Gimbal_Task(void const * argument)
             break;
 
         case GIMBAL_MODE_FRONT2BACK:
-            /* 濞??? 0 鐎???濠㈠爢鍡╂健閹艰揪绠掗摂?, 闁烩晜娼欓崺? pos > 1.1 闁告劕绉冲锔剧磼? BACK */
+            /* 从 0 往大角度走, 直到 pos > 1.1 再交给 BACK */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
