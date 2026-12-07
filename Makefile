@@ -67,7 +67,7 @@ Library/Src/remote_control.c \
 Library/Src/UART_miniPC.c \
 Library/Src/adrc_intro.c \
 Library/Src/link_c2c.c \
-Library/Src/link_ca.c \
+Library/Src/link_can.c \
 Library/Src/VQF_filter.c \
 Library/Src/alg_filter.c \
 App/Src/Ammo.c \
