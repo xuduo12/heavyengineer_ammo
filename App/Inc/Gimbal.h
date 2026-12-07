@@ -27,4 +27,7 @@ typedef enum
     GIMBAL_MODE_BACK2FRONT
 } gimbal_mode_e;
 
+/* 云台当前俯仰模式, 由 Gimbal_Task 维护, 可全局读取 */
+extern gimbal_mode_e gimbal_mode;
+
 #endif
