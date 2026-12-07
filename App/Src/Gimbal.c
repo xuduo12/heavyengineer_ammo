@@ -191,15 +191,8 @@ void Gimbal_Task(void const * argument)
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             {
-                /* 保持 IMU pitch 不变:
-                 *   imu_err_deg = 当前 IMU 角度 - 进入时的 IMU 角度
-                 *   IMU 是度, 电机是弧度: 补偿量 = imu_err_deg * PI / 180
-                 *   电机目标 = 进入时的位置 + 补偿量
-                 * 符号: IMU pitch 变小(抬头)时需要电机补正, 用负号抵消。
-                 * 若实机方向相反, 改这里的 D2R 前的正负即可。 */
                 float imu_err_deg = data_ins.pitch - f2b_imu0;
                 f2b_target = f2b_pos0 - imu_err_deg * (3.14159265f / 180.0f);
-
                 /* 限位与 BACK 一致: 0.27752 ~ 1.31285 (弧度) */
                 if (f2b_target > 1.31285f)
                 {
