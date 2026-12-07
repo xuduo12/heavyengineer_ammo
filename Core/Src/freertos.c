@@ -27,7 +27,6 @@
 #include "Gimbal.h"
 #include "INS.h"
 #include "Ammo.h"
-#include "Pitch.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
