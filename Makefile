@@ -57,6 +57,8 @@ Library/Src/IST8310.c \
 Library/Src/VT13_rc_ctrl.c \
 Library/Src/led.c \
 Library/Src/MahonyAHRS.c \
+Library/Src/GimbalLink.c \
+Library/Src/MahonyAHRS.c \
 Library/Src/motor.c \
 Library/Src/PID.c \
 Library/Src/referee.c \
