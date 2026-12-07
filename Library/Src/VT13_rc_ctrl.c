@@ -102,7 +102,7 @@ void VT13_read_data(VT13_data_rc_t *VT13_data_rc)
     /* pitch 摇杆积分: ch[2] 向上变小, 向下增大(取负号)
      * angle_pitch 保存的是"相对进入 BACK 时 IMU 角度的偏移量(度)"
      * 范围由 Gimbal 里换算成电机位置后再限位 */
-    VT13_data_rc->angle_pitch -= (VT13_data_rc->VT13_ctrl->rc.ch[2] * 1.0f / 6600.0f);
+    VT13_data_rc->angle_pitch -= (VT13_data_rc->VT13_ctrl->rc.ch[2] * 1.0f / 2000.0f);
 	switch (VT13_data_rc->VT13_ctrl->rc.mode_sw)
     {
         case 0: VT13_data_rc->status_chassis = 0; VT13_data_rc->status_gimbal = 0; break;
