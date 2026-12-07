@@ -69,7 +69,7 @@ void Gimbal_Task(void const * argument)
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
-            DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0658f, -0, 500.0f, 5.0f, -1.8f);
+            DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0658f, 0, 500.0f, 5.0f, -1.8f);
             /* 变 2 往后走进 FRONT2BACK, 变 0 停 */
             if (status != last_status)
             {
