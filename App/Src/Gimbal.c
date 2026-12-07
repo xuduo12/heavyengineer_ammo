@@ -174,7 +174,11 @@ void Gimbal_Task(void const * argument)
             break;
     }
 
-    last_status = status;
+    /* 只在检测到跳变时更新, 与原逻辑保持一致 */
+    if (status != last_status)
+    {
+        last_status = status;
+    }
 
     osDelay(5);
     }
