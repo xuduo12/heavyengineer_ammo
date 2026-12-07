@@ -10,4 +10,21 @@
 #include "referee.h"
 #include "remote_control.h"
 
+/**
+  * @brief 云台俯仰模式
+  * @param GIMBAL_MODE_ZERO       禁用电机(默认)
+  * @param GIMBAL_MODE_FRONT      1 号角度
+  * @param GIMBAL_MODE_BACK       2 号角度
+  * @param GIMBAL_MODE_FRONT2BACK FRONT -> BACK 的过渡态
+  * @param GIMBAL_MODE_BACK2FRONT BACK -> FRONT 的过渡态
+  */
+typedef enum
+{
+    GIMBAL_MODE_ZERO = 0,
+    GIMBAL_MODE_FRONT,
+    GIMBAL_MODE_BACK,
+    GIMBAL_MODE_FRONT2BACK,
+    GIMBAL_MODE_BACK2FRONT
+} gimbal_mode_e;
+
 #endif
