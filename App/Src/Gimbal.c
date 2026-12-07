@@ -87,9 +87,9 @@ void Gimbal_Task(void const * argument)
         case GIMBAL_MODE_BACK:
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
-            DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
+            DM_motor_MIT_ctrl(&hcan1, 0x1, VT13_data_rc.angle_pitch, 0, 0, 0, 0);
             /* 只有 BACK 跟随遥控器摇杆, 范围 0.27752 ~ 1.31285 */
-            DM_motor_MIT_ctrl(&hcan1, 0x2, VT13_data_rc.angle_pitch, 0, 500.0f, 5.0f, 3.5f);
+            DM_motor_MIT_ctrl(&hcan1, 0x2, , 0, 500.0f, 5.0f, 3.5f);
             /* 变 1 往回走进 BACK2FRONT, 变 0 停 */
             if (VT13_data_rc.status_ammo == 1)
             {
