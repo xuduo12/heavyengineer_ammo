@@ -34,8 +34,7 @@ void Gimbal_Task(void const * argument)
                 if(data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
                 if(data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
-                DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536, -0.1, 5.0, 1.0, -0.8);
-                
+                if(data_motor.Pit_motor_measure[1].pos < 1.1) DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536, -0.1, 5.0, 1.0, -0.8);
                 break;
             case 2:
                 if(data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
