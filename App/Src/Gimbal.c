@@ -203,7 +203,7 @@ void Gimbal_Task(void const * argument)
                     f2b_target = 0.27752f;
                 }
 
-                DM_motor_MIT_ctrl(&hcan1, 0x1, f2b_target, 0, 20.0f, 2.0f, 0);
+                DM_motor_MIT_ctrl(&hcan1, 0x1, f2b_target, 0, 30.0f, 1.0f, 0);
             }
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 7.0f, 4.0f, 0.8f);
             if (pos > 1.1f)
