@@ -33,7 +33,8 @@ void Gimbal_Task(void const * argument)
             case 1: 
                 if(data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
                 if(data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
-                DM_motor_MIT_ctrl(&hcan1, 0x1, data_c2g_gimbal.gimbal_pitch_add, 0,0, 0, 0);
+                DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
+                DM_motor_MIT_ctrl(&hcan1, 0x2, 0, 0, 0, 0, 0);
                 break;
             case 2:
                 if(data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
