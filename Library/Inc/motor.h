@@ -129,6 +129,7 @@ typedef struct
  typedef struct
  {
     motor_measure_DJ_t Ammo_motor_measure[6];
+    motor_measure_DM_t Yaw_motor_measure;
 	  motor_measure_DM_t Pit_motor_measure[2];
  }data_motor_t;
 
