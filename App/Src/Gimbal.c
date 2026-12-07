@@ -44,12 +44,6 @@ void Gimbal_Task(void const * argument)
     uint8_t status = VT13_data_rc.status_gimbal;
     float   pos    = data_motor.Pit_motor_measure[1].pos;
 
-    /* status_ammo == 1 时优先进入吊射状态 */
-    if (VT13_data_rc.status_ammo == 1 && gimbal_mode != GIMBAL_MODE_DIAOSHE)
-    {
-        gimbal_mode = GIMBAL_MODE_DIAOSHE;
-    }
-
     switch (gimbal_mode)
     {
         case GIMBAL_MODE_ZERO:
