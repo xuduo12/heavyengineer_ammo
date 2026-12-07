@@ -53,8 +53,7 @@ void Data_Task(void const * argument)
         data_g2c_chassis.g2c_info_speed_y = VT13_data_rc.speed_y;
         data_g2c_chassis.g2c_info_speed_yaw = VT13_data_rc.speed_yaw;
         g2c_send_data(&hcan2);
-        usart_printf(&huart1, "%f,%f,%f,%f,%f,%f\r\n",
-        ammo_speed_lpf[0], ammo_speed_lpf[1], ammo_speed_lpf[2], ammo_speed_lpf[3], ammo_speed_lpf[4], ammo_speed_lpf[5]);
+        LinkBridge_Update(HAL_GetTick());
         osDelay(2);
     }
 }
