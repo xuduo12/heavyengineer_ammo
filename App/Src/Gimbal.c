@@ -96,7 +96,11 @@ void Gimbal_Task(void const * argument)
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0., 0, 0, 0, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0, 500.0f, 5.0f, 3.5f);
             /* 变 1 往回走进 BACK2FRONT, 变 0 停 */
-            if (status != last_status)
+            if (VT13_data_rc.status_ammo == 1)
+            {
+                gimbal_mode = GIMBAL_MODE_DIAOSHE;
+            }
+            else if (status != last_status)
             {
                 if (status == 1)
                 {
@@ -164,7 +168,7 @@ void Gimbal_Task(void const * argument)
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0.34f, 0, 500.0f, 5.0f, 3.5f);
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0, 500.0f, 5.0f, 3.5f);
             /* status_ammo 退出 1 时回到 ZERO, 等云台状态机重新分配 */
-            if (VT13_data_rc.status_ammo != 1)
+            if (VT13_data_rc.status_ammo == 0)
             {
                 gimbal_mode = GIMBAL_MODE_ZERO;
             }
