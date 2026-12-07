@@ -2,6 +2,7 @@
 #include "motor.h"
 #include "dm_imu.h"
 #include "Ammo.h"
+#include "RobotC2C.h"
 extern data_motor_t data_motor;
 extern data_g2c_gimbal_t data_g2c_gimbal;
 extern data_g2c_chassis_t data_g2c_chassis;
@@ -14,7 +15,17 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     CAN_RxHeaderTypeDef rx_header;
     uint8_t rx_data[8];
 
-    HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rx_header, rx_data);
+    if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK)
+        return;
+
+    /* 板间通信(0x500~0x533): 交给 RobotC2C 分片重组。
+     * 中断里只复制入队, 不解码、不执行动作。 */
+    if (RobotC2C_OnCanFrame(hcan == &hcan1 ? 1U : 2U, (uint16_t)rx_header.StdId,
+                            rx_data, (size_t)rx_header.DLC, HAL_GetTick()))
+    {
+        return;   /* 该ID归板间通信，不再当电机报文处理 */
+    }
+
     if(hcan == &hcan1)
     {//回去的id按照实际修改
         switch (rx_header.StdId)
@@ -29,14 +40,6 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
             case 0x12: DM_motor_fbdata(&data_motor.Pit_motor_measure[1], rx_data); break;
 			default: break;
         }
-    }
-    else if(hcan == &hcan2)
-    {
-        switch (rx_header.StdId)
-        {
-        
-          default:break;
-				}
     }
 }
 
