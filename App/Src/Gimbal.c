@@ -26,8 +26,9 @@ void Gimbal_Task(void const * argument)
  	{
         switch(VT13_data_rc.status_gimbal)
         {
-            case 0: 
-                DM_motor_disable(&hcan2, 0x11);
+            case 0:
+                if(data_motor.Pit_motor_measure[0].err == 0) DM_motor_disable(&hcan2, 0x01);
+                DM_motor_disable(&hcan2, 0x02);
                 break;
             case 1: 
                 DM_motor_enable(&hcan2, 0x11);
