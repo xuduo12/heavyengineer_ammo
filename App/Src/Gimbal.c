@@ -22,31 +22,104 @@ extern data_c2g_gimbal_t data_c2g_gimbal;
 extern data_c2g_chassis_t data_c2g_chassis;
 void Gimbal_Task(void const * argument)
 {
-    while(1)
- 	{
-        switch(VT13_data_rc.status_gimbal)
+    /* ---------------- 云台模式状态机 ----------------
+     * ZERO       : 禁用两个电机(默认)
+     * FRONT      : 1 号角度 (pos1 = 0)
+     * BACK       : 2 号角度 (pos2)
+     * FRONT2BACK : 从 FRONT 往 BACK 切换的过渡态
+     * BACK2FRONT : 从 BACK 往 FRONT 切换的过渡态
+     *
+     * 切换规则(status_gimbal 由遥控器拨杆给出):
+     *   0 -> 1 : 进入 BACK2FRONT, 当 pos <  0.0 后切到 FRONT
+     *   1 -> 2 : 进入 FRONT2BACK, 当 pos >  1.1 后切到 BACK
+     *   其它    : 按 status_gimbal 直接落到 ZERO / FRONT / BACK
+     */
+    static gimbal_mode_e mode          = GIMBAL_MODE_ZERO;
+    static uint8_t       last_status   = 0;
+
+    while (1)
+    {
+    uint8_t  status = VT13_data_rc.status_gimbal;
+    float    pos    = data_motor.Pit_motor_measure[1].pos;
+
+    /* 1. status_gimbal 发生变化时决定进入哪个模式 */
+    if (status != last_status)
+    {
+        if (last_status == 0 && status == 1)
         {
-            case 0:
-                DM_motor_disable(&hcan1, 0x1);
-                DM_motor_disable(&hcan1, 0x2);
-                break;
-            case 1: 
-                if(data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
-                if(data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
-                DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
-                if(data_motor.Pit_motor_measure[1].pos < 1.1) DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536, -0.1, 5.0, 1.0, -0.8);
-                break;
-            case 2:
-                if(data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
-                if(data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
-                while(data_motor.Pit_motor_measure[1].pos < 1.1)
-                {
-                    DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906, 0.1, 5.0, 1.0, 0.8);
-                }
-                break;
-            default:
-                break;
+            mode = GIMBAL_MODE_BACK2FRONT;
         }
+        else if (last_status == 1 && status == 2)
+        {
+            mode = GIMBAL_MODE_FRONT2BACK;
+        }
+        else
+        {
+            /* 其它跳变(含回 0): 直接对齐到目标状态 */
+            switch (status)
+            {
+                case 0:  mode = GIMBAL_MODE_ZERO;  break;
+                case 1:  mode = GIMBAL_MODE_FRONT; break;
+                case 2:  mode = GIMBAL_MODE_BACK;  break;
+                default: mode = GIMBAL_MODE_ZERO;  break;
+            }
+        }
+        last_status = status;
+    }
+
+    /* 2. 过渡态在到达目标角度后转为稳态 */
+    if (mode == GIMBAL_MODE_BACK2FRONT && pos < 0.0f)
+    {
+        mode = GIMBAL_MODE_FRONT;
+    }
+    else if (mode == GIMBAL_MODE_FRONT2BACK && pos > 1.1f)
+    {
+        mode = GIMBAL_MODE_BACK;
+    }
+
+    /* 3. 按当前模式输出 */
+    switch (mode)
+    {
+        case GIMBAL_MODE_ZERO:
+            DM_motor_disable(&hcan1, 0x1);
+            DM_motor_disable(&hcan1, 0x2);
+            break;
+
+        case GIMBAL_MODE_FRONT:
+            if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
+            if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
+            DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
+            DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536f, -0.1f, 5.0f, 1.0f, -0.8f);
+            break;
+
+        case GIMBAL_MODE_BACK:
+            if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
+            if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
+            DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
+            DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 5.0f, 1.0f, 0.8f);
+            break;
+
+        case GIMBAL_MODE_BACK2FRONT:
+            /* 从大角度往 0 走, 直到 pos < 0 再交给 FRONT */
+            if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
+            if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
+            DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
+            DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536f, -0.1f, 5.0f, 1.0f, -0.8f);
+            break;
+
+        case GIMBAL_MODE_FRONT2BACK:
+            /* 从 0 往大角度走, 直到 pos > 1.1 再交给 BACK */
+            if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
+            if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
+            DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
+            DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 5.0f, 1.0f, 0.8f);
+            break;
+
+        default:
+            mode = GIMBAL_MODE_ZERO;
+            break;
+    }
+
  		osDelay(5);
  	}
 }
