@@ -17,6 +17,7 @@
   * @param GIMBAL_MODE_BACK       2 号角度
   * @param GIMBAL_MODE_FRONT2BACK FRONT -> BACK 的过渡态
   * @param GIMBAL_MODE_BACK2FRONT BACK -> FRONT 的过渡态
+  * @param GIMBAL_MODE_DIAOSHE    吊射: pitch0 = 0.34, pitch1 = BACK 角度
   */
 typedef enum
 {
@@ -24,7 +25,8 @@ typedef enum
     GIMBAL_MODE_FRONT,
     GIMBAL_MODE_BACK,
     GIMBAL_MODE_FRONT2BACK,
-    GIMBAL_MODE_BACK2FRONT
+    GIMBAL_MODE_BACK2FRONT,
+    GIMBAL_MODE_DIAOSHE
 } gimbal_mode_e;
 
 /* 云台当前俯仰模式, 由 Gimbal_Task 维护, 可全局读取 */
