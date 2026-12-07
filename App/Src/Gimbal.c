@@ -70,17 +70,7 @@ void Gimbal_Task(void const * argument)
         last_status = status;
     }
 
-    /* 2. 过渡态在到达目标角度后转为稳态 */
-    if (gimbal_mode == GIMBAL_MODE_BACK2FRONT && pos < 0.0f)
-    {
-        gimbal_mode = GIMBAL_MODE_FRONT;
-    }
-    else if (gimbal_mode == GIMBAL_MODE_FRONT2BACK && pos > 1.1f)
-    {
-        gimbal_mode = GIMBAL_MODE_BACK;
-    }
-
-    /* 3. 按当前模式输出 */
+    /* 2. 按当前模式输出; 过渡态的切换条件写在各状态内部 */
     switch (gimbal_mode)
     {
         case GIMBAL_MODE_ZERO:
@@ -103,19 +93,27 @@ void Gimbal_Task(void const * argument)
             break;
 
         case GIMBAL_MODE_BACK2FRONT:
-            /* 从大角度往 0 走, 直到 pos < 0 再交给 FRONT */
+            /* 从大角度往 0 走, 直到 pos < 0 再切到 FRONT */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536f, -0.1f, 5.0f, 1.0f, -0.8f);
+            if (pos < 0.0f)
+            {
+                gimbal_mode = GIMBAL_MODE_FRONT;
+            }
             break;
 
         case GIMBAL_MODE_FRONT2BACK:
-            /* 从 0 往大角度走, 直到 pos > 1.1 再交给 BACK */
+            /* 从 0 往大角度走, 直到 pos > 1.1 再切到 BACK */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 5.0f, 1.0f, 0.8f);
+            if (pos > 1.1f)
+            {
+                gimbal_mode = GIMBAL_MODE_BACK;
+            }
             break;
 
         default:
