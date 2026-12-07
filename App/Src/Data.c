@@ -47,14 +47,9 @@ void Data_Task(void const * argument)
         referee_unpack_fifo_data();   // 解析裁判系统 0310/0311 等帧
         rc_read_data(&data_rc);
         VT13_read_data(&VT13_data_rc);
-        data_g2c_gimbal.g2c_info_gimbal_status = VT13_data_rc.status_gimbal;//云台状态机
-        data_g2c_gimbal.g2c_info_ammo_status = VT13_data_rc.status_ammo;//发射状态机
-        data_g2c_chassis.g2c_info_chassis_status = VT13_data_rc.status_chassis;
-        data_g2c_chassis.g2c_info_speed_x = VT13_data_rc.speed_x;
-        data_g2c_chassis.g2c_info_speed_y = VT13_data_rc.speed_y;
-        data_g2c_chassis.g2c_info_speed_yaw = VT13_data_rc.speed_yaw;
         g2c_send_data(&hcan2);
         LinkBridge_Update(HAL_GetTick());
+        build_feedback(&data_c2g_chassis, HAL_GetTick());
         osDelay(2);
     }
 }
