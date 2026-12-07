@@ -21,22 +21,22 @@ extern data_miniPC_aim_send_t data_miniPC_nav_send ;
 extern data_c2g_gimbal_t data_c2g_gimbal;
 extern data_c2g_chassis_t data_c2g_chassis;
 
-/* 浜戝彴淇话妯″紡, 鍏ㄥ眬鍙(渚夸簬璋冭瘯鍣ㄨ瀵?/鍏跺畠妯″潡璇诲彇), 榛樿 ZERO */
+/* 云台俯仰模式, 全局可读, 默认 ZERO */
 gimbal_mode_e gimbal_mode = GIMBAL_MODE_ZERO;
 
 void Gimbal_Task(void const * argument)
 {
-    /* ---------------- 浜戝彴妯″紡鐘舵?佹満 ----------------
-     * ZERO       : 绂佺敤涓や釜鐢垫満(榛樿)
-     * FRONT      : 1 鍙疯搴? (pos1 = 0)
-     * BACK       : 2 鍙疯搴? (pos2)
-     * FRONT2BACK : 浠? FRONT 寰? BACK 鍒囨崲鐨勮繃娓℃??
-     * BACK2FRONT : 浠? BACK 寰? FRONT 鍒囨崲鐨勮繃娓℃??
+    /* ---------------- 云台模式状态机 ----------------
+     * ZERO       : 禁用两个电机(默认)
+     * FRONT      : 1 号角度 (pos1 = 0)
+     * BACK       : 2 号角度 (pos2)
+     * FRONT2BACK : 从 FRONT 往 BACK 切换的过渡态
+     * BACK2FRONT : 从 BACK 往 FRONT 切换的过渡态
      *
-     * 鍒囨崲瑙勫垯(status_gimbal 鐢遍仴鎺у櫒鎷ㄦ潌缁欏嚭):
-     *   0 -> 1 : 杩涘叆 BACK2FRONT, 褰? pos <  0.0 鍚庡垏鍒? FRONT
-     *   1 -> 2 : 杩涘叆 FRONT2BACK, 褰? pos >  1.1 鍚庡垏鍒? BACK
-     *   鍏跺畠    : 鎸? status_gimbal 鐩存帴钀藉埌 ZERO / FRONT / BACK
+     * 切换规则(status_gimbal 由遥控器拨杆给出):
+     *   0 -> 1 : 进入 BACK2FRONT, 当 pos <  0.0 后切到 FRONT
+     *   1 -> 2 : 进入 FRONT2BACK, 当 pos >  1.1 后切到 BACK
+     *   其它    : 按 status_gimbal 直接落到 ZERO / FRONT / BACK
      */
     static uint8_t last_status = 0;
 
@@ -45,7 +45,7 @@ void Gimbal_Task(void const * argument)
     uint8_t  status = VT13_data_rc.status_gimbal;
     float    pos    = data_motor.Pit_motor_measure[1].pos;
 
-    /* 1. status_gimbal 鍙戠敓鍙樺寲鏃跺喅瀹氳繘鍏ュ摢涓ā寮? */
+    /* 1. status_gimbal 闁告瑦鍨归弫鎾诲矗濡搫顕ч柡鍐硾閸犲懐?瑙勪亢缁绘﹢宕楅妷銉︽喛濞戞搩浜濊啯鐎??? */
     if (status != last_status)
     {
         if (last_status == 0 && status == 1)
@@ -58,7 +58,7 @@ void Gimbal_Task(void const * argument)
         }
         else
         {
-            /* 鍏跺畠璺冲彉(鍚洖 0): 鐩存帴瀵归綈鍒扮洰鏍囩姸鎬? */
+            /* 闁稿繗娉涢悾鐘垫崉閸愭彃缍?(闁告凹鍋勫ú? 0): 闁烩晛鐡ㄧ敮瀵??闈涚秺缂嶅牓宕氶幍顔界獥闁哄秴娲ㄦ慨鎼佸箑? */
             switch (status)
             {
                 case 0:  gimbal_mode = GIMBAL_MODE_ZERO;  break;
@@ -70,7 +70,7 @@ void Gimbal_Task(void const * argument)
         last_status = status;
     }
 
-    /* 2. 杩囨浮鎬佸湪鍒拌揪鐩爣瑙掑害鍚庤浆涓虹ǔ鎬? */
+    /* 2. 閺夆晛娲﹀ù顕?骞?娴ｅ憡韬柛鎺撳閹活亪鎯勯鐣屽灱閻熸瑦甯掔?规娊宕ユ惔銈嗙ギ濞戞捁娅ｈ彊闁??? */
     if (gimbal_mode == GIMBAL_MODE_BACK2FRONT && pos < 0.0f)
     {
         gimbal_mode = GIMBAL_MODE_FRONT;
@@ -80,7 +80,7 @@ void Gimbal_Task(void const * argument)
         gimbal_mode = GIMBAL_MODE_BACK;
     }
 
-    /* 3. 鎸夊綋鍓嶆ā寮忚緭鍑? */
+    /* 3. 闁圭ǹ顦紞瀣礈瀹ュ枺浣割嚕韫囨氨缈婚柛?? */
     switch (gimbal_mode)
     {
         case GIMBAL_MODE_ZERO:
@@ -92,18 +92,18 @@ void Gimbal_Task(void const * argument)
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
-            DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536f, -0.1f, 50.0f, 1.0f, -0.8f);
+            DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536f, -0.1f, 5.0f, 1.0f, -0.8f);
             break;
 
         case GIMBAL_MODE_BACK:
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
-            DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 50.0f, 1.0f, 0.8f);
+            DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 5.0f, 1.0f, 0.8f);
             break;
 
         case GIMBAL_MODE_BACK2FRONT:
-            /* 浠庡ぇ瑙掑害寰? 0 璧?, 鐩村埌 pos < 0 鍐嶄氦缁? FRONT */
+            /* 濞寸姴楠搁妵鍥╂喆閹烘垵顔婄???? 0 閻???, 闁烩晜娼欓崺? pos < 0 闁告劕绉冲锔剧磼? FRONT */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
@@ -111,7 +111,7 @@ void Gimbal_Task(void const * argument)
             break;
 
         case GIMBAL_MODE_FRONT2BACK:
-            /* 浠? 0 寰?澶ц搴﹁蛋, 鐩村埌 pos > 1.1 鍐嶄氦缁? BACK */
+            /* 濞??? 0 鐎???濠㈠爢鍡╂健閹艰揪绠掗摂?, 闁烩晜娼欓崺? pos > 1.1 闁告劕绉冲锔剧磼? BACK */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
