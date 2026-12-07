@@ -32,8 +32,8 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     {
         switch (rx_header.StdId)
         {
-            case 0x21: DM_motor_fbdata(&data_motor.Pit_motor_measure, rx_data); break;
-            case 0x111: c2g_chassis_fbdata(&data_c2g_chassis, rx_data); break;
+            case 0x11: DM_motor_fbdata(&data_motor.Pit_motor_measure[0], rx_data); break;
+            case 0x12: DM_motor_fbdata(&data_motor.Pit_motor_measure[1], rx_data); break;
         
           default:break;
 				}
