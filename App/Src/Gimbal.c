@@ -38,6 +38,9 @@ void Gimbal_Task(void const * argument)
      */
     static uint8_t last_status = 0;
     static gimbal_mode_e prev_mode = GIMBAL_MODE_ZERO;
+    /* BACK 状态的 IMU/电机基准, 进入 BACK 时记录 */
+    static float pitch_imu0 = 0.0f;
+    static float pitch_pos0 = 0.0f;
     DM_motor_enable(&hcan1, 0x1);
     DM_motor_enable(&hcan1, 0x2);
     while (1)
@@ -45,10 +48,14 @@ void Gimbal_Task(void const * argument)
     uint8_t status = VT13_data_rc.status_gimbal;
     float   pos    = data_motor.Pit_motor_measure[1].pos;
 
-    /* 刚进入 BACK 时把 pitch 摇杆积分清零, 让 BACK 从限位下限开始 */
+    /* 进入 BACK 时记录基准: IMU 当前角度(度) 与 0x1 电机当前位置
+     * 之后 angle_pitch 是相对 imu0 的偏移量, 换算成电机位置 = pos0 + (目标IMU角 - imu0)
+     * 因为目标IMU角 = imu0 + angle_pitch, 所以电机位置 = pos0 + angle_pitch */
     if (gimbal_mode == GIMBAL_MODE_BACK && prev_mode != GIMBAL_MODE_BACK)
     {
-        VT13_data_rc.angle_pitch = 0.0f;
+        pitch_imu0 = data_ins.pitch;                        /* 进入时的 IMU 角度(度) */
+        pitch_pos0 = data_motor.Pit_motor_measure[0].pos;   /* 进入时的 0x1 电机位置 */
+        VT13_data_rc.angle_pitch = 0.0f;                    /* 偏移从 0 开始 */
     }
     prev_mode = gimbal_mode;
 
@@ -95,8 +102,24 @@ void Gimbal_Task(void const * argument)
         case GIMBAL_MODE_BACK:
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
-            DM_motor_MIT_ctrl(&hcan1, 0x1, VT13_data_rc.angle_pitch, 0, 20.0f, 2.0f, 0);
-            /* 只有 BACK 跟随遥控器摇杆, 范围 0.27752 ~ 1.31285 */
+            {
+                /* 目标 IMU 角 = 进入时的 IMU 角 + 摇杆偏移量(度)
+                 * 换算成电机位置: 电机位置 = pos0 + 偏移量  (IMU 与电机线性对应) */
+                float target = pitch_pos0 + VT13_data_rc.angle_pitch;
+                /* 限位: 电机位置范围 0.27752 ~ 1.31285 */
+                if (target > 1.31285f)
+                {
+                    target = 1.31285f;
+                }
+                else if (target < 0.27752f)
+                {
+                    target = 0.27752f;
+                }
+                /* 反算回偏移量, 避免继续推杆时积分越过限位 */
+                VT13_data_rc.angle_pitch = target - pitch_pos0;
+                DM_motor_MIT_ctrl(&hcan1, 0x1, target, 0, 20.0f, 2.0f, 0);
+                (void)pitch_imu0;
+            }
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0, 500.0f, 5.0f, 3.5f);
             /* 变 1 往回走进 BACK2FRONT, 变 0 停 */
             if (VT13_data_rc.status_ammo == 1)

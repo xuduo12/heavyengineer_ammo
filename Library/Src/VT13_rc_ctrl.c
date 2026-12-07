@@ -100,16 +100,9 @@ void VT13_read_data(VT13_data_rc_t *VT13_data_rc)
     VT13_data_rc->speed_yaw = VT13_data_rc->VT13_ctrl->rc.ch[3];
 
     /* pitch 摇杆积分: ch[2] 向上变小, 向下增大(取负号)
-     * 限位 0.27752(最小) ~ 1.31285(最大), 只在 BACK 状态使用 */
+     * angle_pitch 保存的是"相对进入 BACK 时 IMU 角度的偏移量(度)"
+     * 范围由 Gimbal 里换算成电机位置后再限位 */
     VT13_data_rc->angle_pitch -= (VT13_data_rc->VT13_ctrl->rc.ch[2] * 1.0f / 66000.0f);
-    if (VT13_data_rc->angle_pitch >= 1.31285f)
-    {
-        VT13_data_rc->angle_pitch = 1.31285f;
-    }
-    else if (VT13_data_rc->angle_pitch <= 0.27752f)
-    {
-        VT13_data_rc->angle_pitch = 0.27752f;
-    }
 	switch (VT13_data_rc->VT13_ctrl->rc.mode_sw)
     {
         case 0: VT13_data_rc->status_chassis = 0; VT13_data_rc->status_gimbal = 0; break;
