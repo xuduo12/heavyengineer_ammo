@@ -41,6 +41,10 @@ void Gimbal_Task(void const * argument)
     /* BACK 状态的 IMU/电机基准, 进入 BACK 时记录 */
     static float pitch_imu0 = 0.0f;
     static float pitch_pos0 = 0.0f;
+    /* FRONT2BACK 过渡态的基准: 进入时的 IMU 角度与 0x1 电机位置 */
+    static float f2b_imu0 = 0.0f;
+    static float f2b_pos0 = 0.0f;
+    static float f2b_target = 0.0f;
     DM_motor_enable(&hcan1, 0x1);
     DM_motor_enable(&hcan1, 0x2);
     while (1)
@@ -58,6 +62,15 @@ void Gimbal_Task(void const * argument)
         pitch_pos0 = data_motor.Pit_motor_measure[0].pos;   /* 0x1 电机位置(弧度) */
         VT13_data_rc.angle_pitch = 0.0f;                    /* 偏移从 0 开始 */
     }
+
+    /* 进入 FRONT2BACK 时记录基准, 过渡过程中把 IMU pitch 维持在进入时的值 */
+    if (gimbal_mode == GIMBAL_MODE_FRONT2BACK && prev_mode != GIMBAL_MODE_FRONT2BACK)
+    {
+        f2b_imu0   = data_ins.pitch;                        /* 进入时 IMU 角度(度) */
+        f2b_pos0   = data_motor.Pit_motor_measure[0].pos;   /* 进入时 0x1 电机位置(弧度) */
+        f2b_target = f2b_pos0;
+    }
+
     prev_mode = gimbal_mode;
 
     switch (gimbal_mode)
@@ -177,7 +190,28 @@ void Gimbal_Task(void const * argument)
             /* 往后走到 pos > 1.1 后落到 BACK */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
-            DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
+            {
+                /* 保持 IMU pitch 不变:
+                 *   imu_err_deg = 当前 IMU 角度 - 进入时的 IMU 角度
+                 *   IMU 是度, 电机是弧度: 补偿量 = imu_err_deg * PI / 180
+                 *   电机目标 = 进入时的位置 + 补偿量
+                 * 符号: IMU pitch 变小(抬头)时需要电机补正, 用负号抵消。
+                 * 若实机方向相反, 改这里的 D2R 前的正负即可。 */
+                float imu_err_deg = data_ins.pitch - f2b_imu0;
+                f2b_target = f2b_pos0 - imu_err_deg * (3.14159265f / 180.0f);
+
+                /* 限位与 BACK 一致: 0.27752 ~ 1.31285 (弧度) */
+                if (f2b_target > 1.31285f)
+                {
+                    f2b_target = 1.31285f;
+                }
+                else if (f2b_target < 0.27752f)
+                {
+                    f2b_target = 0.27752f;
+                }
+
+                DM_motor_MIT_ctrl(&hcan1, 0x1, f2b_target, 0, 20.0f, 2.0f, 0);
+            }
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 7.0f, 4.0f, 0.8f);
             if (pos > 1.1f)
             {
