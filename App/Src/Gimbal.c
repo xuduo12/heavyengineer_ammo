@@ -38,7 +38,8 @@ void Gimbal_Task(void const * argument)
                 if(data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan2, 0x01);
                 if(data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan2, 0x02);
                 break;
-            default: break;
+            default:
+                break;
         }
  		osDelay(5);
  	}
