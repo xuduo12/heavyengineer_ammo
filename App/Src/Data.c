@@ -47,7 +47,6 @@ void Data_Task(void const * argument)
         referee_unpack_fifo_data();   // 解析裁判系统 0310/0311 等帧
         rc_read_data(&data_rc);
         VT13_read_data(&VT13_data_rc);
-        g2c_send_data(&hcan2);
         LinkBridge_Update(HAL_GetTick());
         build_feedback(&data_c2g_chassis, HAL_GetTick());
         osDelay(2);
