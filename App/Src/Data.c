@@ -39,6 +39,7 @@ extern CAN_HandleTypeDef hcan2;
 void Data_Task(void const * argument)
 {
     referee_Init();
+    LinkBridge_Init();
     data_rc.RC_ctrl = get_remote_control_point();
     VT13_data_rc.VT13_ctrl = &VT13_rc_ctrl;
     while (1)
