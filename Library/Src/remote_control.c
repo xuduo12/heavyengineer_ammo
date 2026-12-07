@@ -91,14 +91,15 @@ void rc_read_data(data_rc_t *data_rc)
     data_rc->speed_y = data_rc->RC_ctrl->rc.ch[1];
     data_rc->speed_x = data_rc->RC_ctrl->rc.ch[0];
     data_rc->speed_yaw = data_rc->RC_ctrl->rc.ch[2];
-    data_rc->angle_pitch += (data_rc->RC_ctrl->rc.ch[3] * 1.0 / 66000);
-    if(data_rc->angle_pitch >= 2.0f)  //限位****
+    /* pitch 摇杆积分: 向上变小, 向下增大(所以取负号) */
+    data_rc->angle_pitch -= (data_rc->RC_ctrl->rc.ch[3] * 1.0 / 66000);
+    if(data_rc->angle_pitch >= 1.31285f)   /* 下限位(最大角度) */
     {
-        data_rc->angle_pitch = 2.0;
+        data_rc->angle_pitch = 1.31285f;
     }
-    else if(data_rc->angle_pitch <= 0.3f) //限位***
+    else if(data_rc->angle_pitch <= 0.27752f)  /* 上限位(最小角度) */
     {
-        data_rc->angle_pitch = 0.3;
+        data_rc->angle_pitch = 0.27752f;
     }
 
     data_rc->angle_yaw   += (data_rc->RC_ctrl->rc.ch[2] * 1.0 / 132000);
