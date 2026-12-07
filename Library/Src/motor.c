@@ -297,7 +297,7 @@ void DM_motor_fbdata(motor_measure_DM_t *motor, uint8_t *rx_data)
   motor->v_int = (rx_data[3] << 4) | (rx_data[4] >> 4);  // 速度值data[3]和data[4]高四位
   motor->t_int = ((rx_data[4] & 0xF) << 8) | rx_data[5]; // 电机扭矩data[4]后四位和data[5]
   // 线性映射，将浮点型数据转换成有符号的定点数据
-  motor->pos = uint_to_float(motor->p_int, DM_P_MIN, DM_P_MAX, 16) * 57.6; // (-12.5,12.5)->(-720,720)
+  motor->pos = uint_to_float(motor->p_int, DM_P_MIN, DM_P_MAX, 16); // (-12.5,12.5)->(-720,720)
   motor->vel = uint_to_float(motor->v_int, DM_V_MIN, DM_V_MAX, 12);        // (-45.0,45.0)
   motor->tor = uint_to_float(motor->t_int, DM_T_MIN, DM_T_MAX, 12);        // (-18.0,18.0)
   motor->T_mos = (float)(rx_data[6]);                                      // 驱动上mos的平均温度
