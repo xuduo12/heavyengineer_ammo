@@ -8,7 +8,7 @@
 #include "motor.h"
 #include "cmsis_os.h"
 
-link_ctrl_t link_ctrl;
+extern link_ctrl_t link_ctrl;
 
 extern data_motor_t data_motor;
 

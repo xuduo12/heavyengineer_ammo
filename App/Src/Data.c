@@ -8,6 +8,7 @@
 #include "usart.h"
 #include <stdarg.h>
 #include <stdio.h>
+#include "link_bridge.h"
 #include "ammo.h"
 #include "ADRC.h"
 #include "referee.h"
@@ -19,6 +20,7 @@ extern data_ins_t data_ins;
 extern VT13_data_rc_t VT13_data_rc;
 extern pid_type_def PID_ammo_vel[6];
 extern ADRC_type_def ADRC_ammo[6];
+link_ctrl_t link_ctrl;
 extern float ammo_speed_lpf[6];   /* Ammo.c 里滑动平均滤波后的转速 */
 /* Ammo.c 里打弹掉速记录（每发更新一次） */
 extern float    ammo_dip_peak[6];
