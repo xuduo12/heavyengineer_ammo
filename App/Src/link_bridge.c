@@ -67,12 +67,12 @@ static void build_feedback(gimbal_link_feedback_t *fb, uint32_t now)
     fb->yaw_mouse_rate_deg_s = 0.0f;
 
     /* 老框架的反馈结构: Pit=0x11(上), Pit2=0x12(下) */
-    if (data_motor.Pit_motor_measure.id != 0 || data_motor.Pit_motor_measure.p_int != 0)
+    if (data_motor.Pit_motor_measure[0].id != 0 || data_motor.Pit_motor_measure[0].p_int != 0)
     {
         fb->flags |= (uint8_t)GIMBAL_LINK_PITCH1_READY;
-        fb->pitch1_deg = data_motor.Pit_motor_measure.pos;
+        fb->pitch1_deg = data_motor.Pit_motor_measure[0].pos;
     }
-    if (data_motor.Pit2_motor_measure.id != 0 || data_motor.Pit_motor_measure.p_int != 0)
+    if (data_motor.Pit_motor_measure[1].id != 0 || data_motor.Pit_motor_measure[1].p_int != 0)
     {
         fb->flags |= (uint8_t)GIMBAL_LINK_PITCH2_READY;
         fb->pitch2_deg = data_motor.Pit_motor_measure[1].pos;
