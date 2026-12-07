@@ -190,21 +190,7 @@ void Gimbal_Task(void const * argument)
             /* 往后走到 pos > 1.1 后落到 BACK */
             if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
-            {
-                float imu_err_deg = data_ins.pitch - f2b_imu0;
-                f2b_target = f2b_pos0 - imu_err_deg * (3.14159265f / 180.0f);
-                /* 限位与 BACK 一致: 0.27752 ~ 1.31285 (弧度) */
-                if (f2b_target > 1.31285f)
-                {
-                    f2b_target = 1.31285f;
-                }
-                else if (f2b_target < 0.27752f)
-                {
-                    f2b_target = 0.27752f;
-                }
-
-                DM_motor_MIT_ctrl(&hcan1, 0x1, f2b_target, 0, 30.0f, 1.0f, 0);
-            }
+            DM_motor_MIT_ctrl(&hcan1, 0x1, f2b_target, 0, 4.0f, 1.0f, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 7.0f, 4.0f, 0.8f);
             if (pos > 1.1f)
             {
