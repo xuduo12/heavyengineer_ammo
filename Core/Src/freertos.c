@@ -57,7 +57,6 @@ osThreadId DataTaskHandle;
 osThreadId StatusTaskHandle;
 osThreadId GimbalTaskHandle;
 osThreadId AmmoTaskHandle;
-osThreadId PitchTaskHandle;
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
@@ -70,7 +69,6 @@ void Data_Task(void const * argument);
 void Status_Task(void const * argument);
 void Gimbal_Task(void const * argument);
 void Ammo_Task(void const * argument);
-void Pitch_Task(void const * argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
@@ -134,20 +132,20 @@ void MX_FREERTOS_Init(void) {
 
   /* Create the thread(s) */
   /* definition and creation of INSTask */
-  // osThreadDef(INSTask, INS_Task, osPriorityBelowNormal, 0, 1024);
-  // INSTaskHandle = osThreadCreate(osThread(INSTask), NULL);
+  osThreadDef(INSTask, INS_Task, osPriorityBelowNormal, 0, 1024);
+  INSTaskHandle = osThreadCreate(osThread(INSTask), NULL);
 
   /* definition and creation of ChassisTask */
-  // osThreadDef(ChassisTask, Chassis_Task, osPriorityBelowNormal, 0, 512);
-  // ChassisTaskHandle = osThreadCreate(osThread(ChassisTask), NULL);
+  osThreadDef(ChassisTask, Chassis_Task, osPriorityBelowNormal, 0, 512);
+  ChassisTaskHandle = osThreadCreate(osThread(ChassisTask), NULL);
 
   /* definition and creation of DataTask */
   osThreadDef(DataTask, Data_Task, osPriorityAboveNormal, 0, 256);
   DataTaskHandle = osThreadCreate(osThread(DataTask), NULL);
 
   /* definition and creation of StatusTask */
-  // osThreadDef(StatusTask, Status_Task, osPriorityAboveNormal, 0, 512);
-  // StatusTaskHandle = osThreadCreate(osThread(StatusTask), NULL);
+  osThreadDef(StatusTask, Status_Task, osPriorityAboveNormal, 0, 512);
+  StatusTaskHandle = osThreadCreate(osThread(StatusTask), NULL);
 
   /* definition and creation of GimbalTask */
   osThreadDef(GimbalTask, Gimbal_Task, osPriorityAboveNormal, 0, 256);
@@ -156,10 +154,6 @@ void MX_FREERTOS_Init(void) {
   /* definition and creation of AmmoTask */
   osThreadDef(AmmoTask, Ammo_Task, osPriorityHigh, 0, 512);
   AmmoTaskHandle = osThreadCreate(osThread(AmmoTask), NULL);
-
-  /* definition and creation of PitchTask */
-  osThreadDef(PitchTask, Pitch_Task, osPriorityAboveNormal, 0, 256);
-  PitchTaskHandle = osThreadCreate(osThread(PitchTask), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
