@@ -100,7 +100,7 @@ void Gimbal_Task(void const * argument)
             {
                 gimbal_mode = GIMBAL_MODE_DIAOSHE;
             }
-            else if (status != last_status)
+            if (status != last_status)
             {
                 if (status == 1)
                 {
