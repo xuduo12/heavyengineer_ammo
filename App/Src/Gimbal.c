@@ -37,12 +37,20 @@ void Gimbal_Task(void const * argument)
      *   status 变化决定进哪个过渡态/稳态, pos 决定过渡态何时结束
      */
     static uint8_t last_status = 0;
+    static gimbal_mode_e prev_mode = GIMBAL_MODE_ZERO;
     DM_motor_enable(&hcan1, 0x1);
     DM_motor_enable(&hcan1, 0x2);
     while (1)
     {
     uint8_t status = VT13_data_rc.status_gimbal;
     float   pos    = data_motor.Pit_motor_measure[1].pos;
+
+    /* 刚进入 BACK 时把 pitch 摇杆积分清零, 让 BACK 从限位下限开始 */
+    if (gimbal_mode == GIMBAL_MODE_BACK && prev_mode != GIMBAL_MODE_BACK)
+    {
+        VT13_data_rc.angle_pitch = 0.0f;
+    }
+    prev_mode = gimbal_mode;
 
     switch (gimbal_mode)
     {

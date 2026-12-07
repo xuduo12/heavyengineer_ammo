@@ -100,19 +100,15 @@ void VT13_read_data(VT13_data_rc_t *VT13_data_rc)
     VT13_data_rc->speed_yaw = VT13_data_rc->VT13_ctrl->rc.ch[3];
 
     /* pitch 摇杆积分: ch[2] 向上变小, 向下增大(取负号)
-     * angle_pitch == 0 表示尚未初始化, 保持 0 不积分、不钳位;
-     * 进入 BACK 状态时由 Gimbal 赋初值 0.27752, 此后限制在 0.27752 ~ 1.31285 */
-    if (VT13_data_rc->angle_pitch != 0.0f)
+     * 限位 0.27752(最小) ~ 1.31285(最大), 只在 BACK 状态使用 */
+    VT13_data_rc->angle_pitch -= (VT13_data_rc->VT13_ctrl->rc.ch[2] * 1.0f / 66000.0f);
+    if (VT13_data_rc->angle_pitch >= 1.31285f)
     {
-        VT13_data_rc->angle_pitch -= (VT13_data_rc->VT13_ctrl->rc.ch[2] * 1.0f / 66000.0f);
-        if (VT13_data_rc->angle_pitch >= 1.31285f)
-        {
-            VT13_data_rc->angle_pitch = 1.31285f;
-        }
-        else if (VT13_data_rc->angle_pitch <= 0.27752f)
-        {
-            VT13_data_rc->angle_pitch = 0.27752f;
-        }
+        VT13_data_rc->angle_pitch = 1.31285f;
+    }
+    else if (VT13_data_rc->angle_pitch <= 0.27752f)
+    {
+        VT13_data_rc->angle_pitch = 0.27752f;
     }
 	switch (VT13_data_rc->VT13_ctrl->rc.mode_sw)
     {
