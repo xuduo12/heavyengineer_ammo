@@ -27,16 +27,16 @@ void Gimbal_Task(void const * argument)
         switch(VT13_data_rc.status_gimbal)
         {
             case 0:
-                if(data_motor.Pit_motor_measure[0].err != 0) DM_motor_disable(&hcan2, 0x01);
-                if(data_motor.Pit_motor_measure[1].err != 0) DM_motor_disable(&hcan2, 0x02);
+                if(data_motor.Pit_motor_measure[0].err != 0) DM_motor_disable(&hcan2, 0x1);
+                if(data_motor.Pit_motor_measure[1].err != 0) DM_motor_disable(&hcan2, 0x2);
                 break;
             case 1: 
-                if(data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan2, 0x01);
-                if(data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan2, 0x02);
+                if(data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan2, 0x1);
+                if(data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan2, 0x2);
                 break;
             case 2:
-                if(data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan2, 0x01);
-                if(data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan2, 0x02);
+                if(data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan2, 0x1);
+                if(data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan2, 0x2);
                 break;
             default:
                 break;
