@@ -37,6 +37,8 @@ void Gimbal_Task(void const * argument)
      *   0 -> 1 : 进入 BACK2FRONT, 当 pos <  0.0 后切到 FRONT
      *   1 -> 2 : 进入 FRONT2BACK, 当 pos >  1.1 后切到 BACK
      *   其它    : 按 status_gimbal 直接落到 ZERO / FRONT / BACK
+     *
+     * 所有切换条件都写在对应状态的 case 内部, 每个状态自带"何时离开"的判断
      */
     static uint8_t last_status = 0;
 
@@ -110,14 +112,19 @@ void Gimbal_Task(void const * argument)
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, -0.0536f, -0.1f, 5.0f, 1.0f, -0.8f);
-            if (pos < 0.0f)
+            if (status == 0)
+            {
+                /* 过渡中回 0: 中止 */
+                gimbal_mode = GIMBAL_MODE_ZERO;
+            }
+            else if (status == 2 && last_status == 1)
+            {
+                /* 过渡中 1->2: 改为往后走 */
+                gimbal_mode = GIMBAL_MODE_FRONT2BACK;
+            }
+            else if (pos < 0.0f)
             {
                 gimbal_mode = GIMBAL_MODE_FRONT;
-            }
-            /* 过渡中 status 回 0 则中止 */
-            else if (status == 0)
-            {
-                gimbal_mode = GIMBAL_MODE_ZERO;
             }
             break;
 
@@ -127,14 +134,19 @@ void Gimbal_Task(void const * argument)
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, 1.11906f, 0.1f, 5.0f, 1.0f, 0.8f);
-            if (pos > 1.1f)
+            if (status == 0)
+            {
+                /* 过渡中回 0: 中止 */
+                gimbal_mode = GIMBAL_MODE_ZERO;
+            }
+            else if (status == 1 && last_status == 2)
+            {
+                /* 过渡中回退到 1: 改为往回走 */
+                gimbal_mode = GIMBAL_MODE_BACK2FRONT;
+            }
+            else if (pos > 1.1f)
             {
                 gimbal_mode = GIMBAL_MODE_BACK;
-            }
-            /* 过渡中 status 回 0 则中止 */
-            else if (status == 0)
-            {
-                gimbal_mode = GIMBAL_MODE_ZERO;
             }
             break;
 
