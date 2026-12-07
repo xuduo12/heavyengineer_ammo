@@ -113,7 +113,7 @@ void Gimbal_Task(void const * argument)
             if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
             DM_motor_MIT_ctrl(&hcan1, 0x1, 0.1f, 0, 5.0f, 1.0f, 0);
             DM_motor_MIT_ctrl(&hcan1, 0x2, -0.00858f, -0.1f, 5.0f, 5.0f, -0.7f);
-            if (pos < -0.00f)
+            if (pos < -0.0f)
             {
                 gimbal_mode = GIMBAL_MODE_FRONT;
             }
