@@ -188,7 +188,7 @@ void Gimbal_Task(void const * argument)
                     VT13_data_rc.angle_pitch = lo_deg;
                 }
 
-                Gimbal_EnableMotors();osDelay(1);
+                Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 100.0f, 0.5f, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
@@ -214,7 +214,7 @@ void Gimbal_Task(void const * argument)
 
             /* -------------------------------------------- BACK2FRONT */
             case GIMBAL_MODE_BACK2FRONT:
-                Gimbal_EnableMotors();osDelay(1);
+                Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_FRONT_POS,   0,    6.0f, 1.0f, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_FRONT02_POS, -0.1f, 10.0f, 3.0f, -0.7f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
@@ -238,7 +238,7 @@ void Gimbal_Task(void const * argument)
 
             /* -------------------------------------------- FRONT2BACK */
             case GIMBAL_MODE_FRONT2BACK:
-                Gimbal_EnableMotors();osDelay(1);
+                Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_F2B01_POS,  0,    6.0f, 1.0f, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS,   0.1f, 10.0f, 3.0f, 0.8f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
@@ -262,7 +262,7 @@ void Gimbal_Task(void const * argument)
 
             /* ------------------------------------------------ DIAOSHE */
             case GIMBAL_MODE_DIAOSHE:
-                Gimbal_EnableMotors();osDelay(1);
+                Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_DIAOSHE_POS, 0, 80.0f, 2.0f, -1.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS,    0, 500.0f, 5.0f,  3.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
