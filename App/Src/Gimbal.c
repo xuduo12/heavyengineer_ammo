@@ -127,10 +127,10 @@ void Gimbal_Task(void const * argument)
             /* -------------------------------------------------- ZERO */
             case GIMBAL_MODE_ZERO:
                 DM_motor_enable(&hcan1, 0x1);osDelay(1);
-                DM_motor_enable(&hcan1, 0x2);osDelay(1);
-                DM_motor_enable(&hcan1, 0x3);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);osDelay(1);
+                DM_motor_enable(&hcan1, 0x2);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, 0, 0, 0, 0, 0);osDelay(1);
+                DM_motor_enable(&hcan1, 0x3);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
                 /* 变 1 -> 往回走进 BACK2FRONT; 变 2 -> 直接对齐 BACK */
                 if (status != last_status)
