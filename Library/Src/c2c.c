@@ -1,7 +1,7 @@
 #include "c2c.h"
 #include "cmsis_os.h"
-data_g2c_gimbal_t data_g2c_gimbal = {0};  //云台发送到底盘数据
-data_g2c_chassis_t data_g2c_chassis = {0};  //云台接收自底盘数据
+data_g2c_gimbal_t data_g2c_gimbal = {0};  //云台发�?�到底盘数据
+data_g2c_chassis_t data_g2c_chassis = {0};  //云台接收自底盘数�?
 data_c2g_gimbal_t data_c2g_gimbal = {0};  
 data_c2g_chassis_t data_c2g_chassis = {0};
 
@@ -93,27 +93,29 @@ void c2g_send_data(CAN_HandleTypeDef *hcan)
 
 
 /**
-  * @brief          can发数据
-  * @param hcan     can位（&hcan1/&hcan2）
+  * @brief          can发数�?
+  * @param hcan     can位（&hcan1/&hcan2�?
   * @param id       can id
-  * @param data     发送数据
+  * @param data     发�?�数�?
   * @param len      数据长度
   * @return         none 
   */
 uint8_t can_send_data(CAN_HandleTypeDef *hcan , uint16_t id , uint8_t *data , uint32_t len)
 {	
 	CAN_TxHeaderTypeDef	tx_header;
+	uint32_t mailbox;          /* HAL ���������: ʵ��ʹ�õ������ */
 	
 	tx_header.StdId = id;
 	tx_header.ExtId = 0;
 	tx_header.IDE   = 0;
 	tx_header.RTR   = 0;
 	tx_header.DLC   = len;
-	if(HAL_CAN_AddTxMessage(hcan , &tx_header , data , (uint32_t*)CAN_TX_MAILBOX0) != HAL_OK) 
+
+	if(HAL_CAN_AddTxMessage(hcan , &tx_header , data , &mailbox) != HAL_OK) 
     {
-		if(HAL_CAN_AddTxMessage(hcan , &tx_header , data , (uint32_t*)CAN_TX_MAILBOX1) != HAL_OK) 
+		if(HAL_CAN_AddTxMessage(hcan , &tx_header , data , &mailbox) != HAL_OK) 
         {
-			HAL_CAN_AddTxMessage(hcan , &tx_header , data , (uint32_t*)CAN_TX_MAILBOX2);
+			HAL_CAN_AddTxMessage(hcan , &tx_header , data , &mailbox);
         }
     }
     return 0;
