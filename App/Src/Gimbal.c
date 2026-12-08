@@ -42,6 +42,9 @@
 #define DEG2RAD           (3.14159265f / 180.0f)
 #define RAD2DEG           (180.0f / 3.14159265f)
 
+/* 任务周期: 统一 1ms 基准, 每 GIMBAL_TICK_DIV 拍执行一次(250Hz) */
+#define GIMBAL_TICK_DIV   4
+
 /* ==========================================================================
  * 外部变量
  * ========================================================================== */
@@ -93,8 +96,18 @@ void Gimbal_Task(void const * argument)
     DM_motor_enable(&hcan1, 0x1);
     DM_motor_enable(&hcan1, 0x2);
 
+    uint8_t tick_div = 0;
+
     while (1)
     {
+        /* 1ms 基准分频: 未到 4ms 直接跳过, 保证状态机严格 250Hz */
+        if (++tick_div < GIMBAL_TICK_DIV)
+        {
+            osDelay(1);
+            continue;
+        }
+        tick_div = 0;
+
         uint8_t status = VT13_data_rc.status_gimbal;
         float   pos1   = data_motor.Pit_motor_measure[1].pos;   /* 0x2 位置 */
 
@@ -261,6 +274,6 @@ void Gimbal_Task(void const * argument)
             last_status = status;
         }
 
-        osDelay(5);
+        osDelay(1);   /* 1ms 基准, 由 tick_div 分频到 4ms */
     }
 }

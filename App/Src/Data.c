@@ -34,24 +34,41 @@ data_rc_t data_rc;
 extern CAN_HandleTypeDef hcan1;
 extern CAN_HandleTypeDef hcan2;
 
+/* 任务周期: 统一 1ms 基准, 每 DATA_TICK_DIV 拍执行一次(200Hz) */
+#define DATA_TICK_DIV   5
+
 void Data_Task(void const * argument)
 {
     referee_Init();
     LinkBridge_Init();
     data_rc.RC_ctrl = get_remote_control_point();
     VT13_data_rc.VT13_ctrl = &VT13_rc_ctrl;
+
+    /* 统一 1ms 基准 + 分频: 每 DATA_TICK_DIV 拍执行一次(200Hz) */
+    uint8_t tick_div = 0;
+
     while (1)
     {
-        referee_unpack_fifo_data();   // 瑙ｆ瀽瑁佸垽绯荤粺 0310/0311 绛夊抚
+        if (++tick_div < DATA_TICK_DIV)
+        {
+            osDelay(1);
+            continue;
+        }
+        tick_div = 0;
+
+        referee_unpack_fifo_data();   /* 解析裁判系统 0310/0311 等帧 */
         rc_read_data(&data_rc);
         VT13_read_data(&VT13_data_rc);
-        /* 鏉块棿閫氫俊鏀跺彂缁存姢: 鎺ㄨ繘鍒嗙墖閲嶇粍銆佸彂蹇冭烦(0x501)銆侀┍鍔ㄥ彂閫侀槦鍒椼??
-         * 蹇呴』姣忓懆鏈熻皟鐢?, 鍚﹀垯搴曠洏鏀朵笉鍒颁簯鍙板績璺?, 0x511 涔熷彂涓嶅嚭鍘汇?? */
+
+        /* 板间通信收发维护: 推进分片重组、发心跳(0x501)、驱动发送队列。
+         * 必须每周期调用, 否则底盘收不到云台心跳, 0x511 也发不出去。 */
         LinkBridge_Service(HAL_GetTick());
-        /* 鏀? 0x510 鍛戒护 + 鍙? 0x511 鍙嶉(鍐呴儴宸茶皟鐢? build_feedback) */
+        /* 收 0x510 命令 + 发 0x511 反馈(内部已调用 build_feedback) */
         LinkBridge_Update(HAL_GetTick());
-        osDelay(5);
+
+        osDelay(1);   /* 1ms 基准, 由 tick_div 分频到 5ms */
     }
+}
 }
 
 void usart_printf(UART_HandleTypeDef *huart, const char *fmt, ...)
