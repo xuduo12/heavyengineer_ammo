@@ -6,7 +6,6 @@ extern data_g2c_gimbal_t data_g2c_gimbal;
 extern data_g2c_chassis_t data_g2c_chassis;
 extern data_c2g_gimbal_t data_c2g_gimbal;
 extern data_referee_t data_referee;
-extern data_miniPC_t data_miniPC;
 ammo_state_t ammo_state = AMMO_ZERO;
 pid_type_def pid_chassis[4];
 uint16_t ecd;
