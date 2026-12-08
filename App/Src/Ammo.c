@@ -19,7 +19,8 @@
 /* ==========================================================================
  * 可调参数
  * ========================================================================== */
-#define AMMO_PERIOD_MS        2        /* 任务周期(ms) */
+#define AMMO_PERIOD_MS        4        /* 任务实际周期(ms), 250Hz */
+#define AMMO_TICK_DIV         4        /* 分频: 基准 1ms * 4 = 4ms */
 #define SHOOT_FLAG_HOLD_MS    4500     /* 检测到发弹后 shoot_flag 保持为 0 的时长 */
 #define MOTOR_FLT_FS_HZ       1000.0f  /* 转速滤波采样率(与 CAN 反馈率一致) */
 #define AMMO_ARM_BLANK_MS     6000     /* 切到发射状态后先空转, 期间不允许发弹(ms) */
@@ -160,8 +161,8 @@ static uint16_t       trigger_stall_cnt = 0;          /* 累计卡弹次数 */
  * ========================================================================== */
 void Ammo_Task(void const * argument)
 {
-    TickType_t       xLastWakeTime = xTaskGetTickCount();
-    const TickType_t xPeriod       = pdMS_TO_TICKS(AMMO_PERIOD_MS);
+    /* 统一 1ms 基准 + 分频: 每 AMMO_TICK_DIV 拍执行一次(250Hz) */
+    uint8_t tick_div = 0;
 
     Ammo_FilterUpdateCoeff();
 
@@ -190,6 +191,14 @@ void Ammo_Task(void const * argument)
 
     while (1)
     {
+        /* 1ms 基准分频: 未到 4ms 直接跳过, 保证控制逻辑严格 250Hz */
+        if (++tick_div < AMMO_TICK_DIV)
+        {
+            osDelay(1);
+            continue;
+        }
+        tick_div = 0;
+
         /* ---- 1. 低通截止频率被在线改动则重算系数 ---- */
         if (motor_flt_lp_fc != last_lp_fc)
         {
@@ -303,7 +312,7 @@ void Ammo_Task(void const * argument)
         /* ---- 6. 拨盘: 卡弹检测 / 退弹, 只有 status_ammo == 1 时激活 ---- */
         Ammo_TriggerUpdate(VT13_data_rc.status_ammo);
 
-        vTaskDelayUntil(&xLastWakeTime, xPeriod);
+        osDelay(1);   /* 1ms 基准, 由 tick_div 分频到 4ms */
     }
 }
 
