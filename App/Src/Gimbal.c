@@ -234,7 +234,7 @@ void Gimbal_Task(void const * argument)
 
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 100.0f, 0.5f, 0);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.5f);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 300.0f, 0.5f, 0);osDelay(1);
             }
                 /* 吊射优先: status_ammo == 1 时切入 DIAOSHE */
@@ -261,7 +261,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_FRONT_POS,   0,    6.0f, 1.0f, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_FRONT02_POS, -0.1f, 10.0f, 3.0f, -0.7f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 300.0f, 0.5f, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 400.0f, 0.5f, 0);osDelay(1);
                 if (pos1 < B2F_DONE_POS)
                 {
                     gimbal_mode = GIMBAL_MODE_FRONT;
@@ -285,7 +285,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_F2B01_POS,  0,    6.0f, 1.0f, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS,   0.1f, 10.0f, 3.0f, 0.8f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 300.0f, 0.5f, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 400.0f, 0.5f, 0);osDelay(1);
                 if (pos1 > F2B_DONE_POS)
                 {
                     gimbal_mode = GIMBAL_MODE_BACK;
@@ -308,8 +308,8 @@ void Gimbal_Task(void const * argument)
             case GIMBAL_MODE_DIAOSHE:
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_DIAOSHE_POS, 0, 80.0f, 2.0f, -1.5f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS,    0, 500.0f, 5.0f,  3.5f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 300.0f, 0.5f, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS,    0, 500.0f, 5.0f,  3.8f);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 400.0f, 0.5f, 0);osDelay(1);
                 /* status_ammo 退出 1 -> 回到 BACK */
                 if (VT13_data_rc.status_ammo != 1)
                 {
