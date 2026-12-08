@@ -133,6 +133,25 @@ static void Ammo_DropDetect_Reset(void);
 static void Ammo_ShootFlag(void);
 static void Ammo_ResetController(void);
 static void Ammo_SendZero(void);
+static void Ammo_TriggerUpdate(uint8_t ammo_status);
+
+/* ==========================================================================
+ * 拨盘相关状态 (0x207 反馈 / CAN2 0x1FF 控制)
+ * ========================================================================== */
+/* 拨盘内部状态机 */
+typedef enum
+{
+    TRIGGER_IDLE = 0,   /* 停转 */
+    TRIGGER_SHOOT,      /* 正常拨弹 */
+    TRIGGER_BACK,       /* 卡弹后退弹 */
+} trigger_state_e;
+
+static pid_type_def   trigger_pid;                    /* 拨盘速度环 */
+static const fp32     trigger_pid_param[3] = {TRIGGER_PID_KP, TRIGGER_PID_KI, TRIGGER_PID_KD};
+static trigger_state_e trigger_state  = TRIGGER_IDLE;
+static uint16_t       trigger_ticks   = 0;            /* 当前状态已运行拍数 */
+static uint16_t       trigger_stall_n = 0;            /* 连续判定卡弹计数 */
+static uint16_t       trigger_stall_cnt = 0;          /* 累计卡弹次数 */
 
 /* ==========================================================================
  * 主任务
@@ -159,6 +178,10 @@ void Ammo_Task(void const * argument)
     ADRC_Init(&ammo_vel_adrc[3], ADRC_VEL, 15.0f, 3.0f, 4.5f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[4], ADRC_VEL, 15.0f, 4.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[5], ADRC_VEL, 15.0f, 4.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
+
+    /* ---- 拨盘速度环初始化 ---- */
+    PID_init(&trigger_pid, PID_DELTA, trigger_pid_param,
+             TRIGGER_PID_MAX_OUT, TRIGGER_PID_MAX_IOUT);
 
     static uint8_t last_ammo_state = 0xFF;
     static float   last_lp_fc      = -1.0f;
@@ -275,8 +298,110 @@ void Ammo_Task(void const * argument)
                 break;
         }
 
+        /* ---- 6. 拨盘: 卡弹检测 / 退弹, 只有 status_ammo == 1 时激活 ---- */
+        Ammo_TriggerUpdate(VT13_data_rc.status_ammo);
+
         vTaskDelayUntil(&xLastWakeTime, xPeriod);
     }
+}
+
+/* ==========================================================================
+ * 拨盘控制: 正常拨弹 + 卡弹检测 + 退弹 + 连续卡弹停车保护
+ *
+ * 反馈 data_motor.Trigger_motor_measure (0x207, CAN2)
+ * 控制 CAN2 的 0x1FF 第 3 槽
+ * ========================================================================== */
+static void Ammo_TriggerUpdate(uint8_t ammo_status)
+{
+    int16_t out = 0;
+
+    /* 非发射状态: 立即停转并复位状态机 */
+    if (ammo_status != 1)
+    {
+        PID_clear(&trigger_pid);
+        trigger_state    = TRIGGER_IDLE;
+        trigger_ticks    = 0;
+        trigger_stall_n  = 0;
+        trigger_stall_cnt = 0;
+        DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, 0, 0);
+        return;
+    }
+
+    /* 每个周期只推进一拍, 周期 = AMMO_PERIOD_MS */
+    const float rpm = (float)data_motor.Trigger_motor_measure.speed_rpm;
+
+    switch (trigger_state)
+    {
+        /* ---------------- 停转 ---------------- */
+        case TRIGGER_IDLE:
+            PID_clear(&trigger_pid);
+            out = 0;
+            /* 处于发射状态则立即开始拨弹 */
+            trigger_ticks     = 0;
+            trigger_stall_n   = 0;
+            trigger_stall_cnt = 0;
+            PID_clear(&trigger_pid);
+            trigger_state = TRIGGER_SHOOT;
+            break;
+
+        /* ---------------- 正常拨弹 ---------------- */
+        case TRIGGER_SHOOT:
+            out = (int16_t)PID_calc(&trigger_pid, rpm, (float)TRIGGER_SHOOT_RPM);
+            trigger_ticks++;
+
+            /* 起转后等待 WAIT_TICKS 拍再判卡弹, 避免启动瞬间误判 */
+            if (trigger_ticks > TRIGGER_WAIT_TICKS)
+            {
+                if (rpm > (float)TRIGGER_STALL_RPM)
+                {
+                    /* 转速没能拉起来 -> 可能卡弹, 需要连续满足才确认 */
+                    trigger_stall_n++;
+                    if (trigger_stall_n >= TRIGGER_STALL_TICKS)
+                    {
+                        trigger_ticks   = 0;
+                        trigger_stall_n = 0;
+                        trigger_state   = TRIGGER_BACK;   /* 进入退弹 */
+                    }
+                }
+                else
+                {
+                    trigger_stall_n = 0;                  /* 转速正常, 打断判定 */
+                }
+            }
+            break;
+
+        /* ---------------- 退弹倒转 ---------------- */
+        case TRIGGER_BACK:
+            out = (int16_t)PID_calc(&trigger_pid, rpm, (float)TRIGGER_BACK_RPM);
+            trigger_ticks++;
+
+            if (trigger_ticks >= TRIGGER_BACK_TICKS)
+            {
+                trigger_ticks   = 0;
+                trigger_stall_n = 0;
+                trigger_stall_cnt++;
+
+                if (trigger_stall_cnt >= TRIGGER_STALL_MAX)
+                {
+                    /* 连续多次卡弹: 停车保护, 避免来回顶弹 */
+                    trigger_stall_cnt = 0;
+                    trigger_state     = TRIGGER_IDLE;
+                }
+                else
+                {
+                    trigger_state = TRIGGER_SHOOT;        /* 回到正常拨弹 */
+                }
+            }
+            break;
+
+        default:
+            trigger_state = TRIGGER_IDLE;
+            out = 0;
+            break;
+    }
+
+    /* 第 3 槽对应 0x207 */
+    DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, out, 0);
 }
 
 /* ==========================================================================
