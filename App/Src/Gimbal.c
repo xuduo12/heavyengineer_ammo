@@ -39,6 +39,10 @@
 #define F2B_DONE_POS      1.1f        /* FRONT2BACK: pos > 此值即到达 BACK */
 #define B2F_DONE_POS      0.01f       /* BACK2FRONT: pos < 此值即到达 FRONT */
 
+/* ---- Yaw 轴(0x3)机械限位, 单位弧度 ---- */
+#define YAW_POS_MIN       (-0.91306f) /* 右侧极限 */
+#define YAW_POS_MAX       0.83829f    /* 左侧极限 */
+
 #define DEG2RAD           (3.14159265f / 180.0f)
 #define RAD2DEG           (180.0f / 3.14159265f)
 
@@ -73,6 +77,47 @@ static void Gimbal_EnableMotors(void)
     if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
     if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
     if (data_motor.Pit_motor_measure[2].err == 0) DM_motor_enable(&hcan1, 0x3);
+}
+
+/* ---- Yaw 轴(0x3)控制 ----
+ * 目标位置 = yaw_pos0 + 摇杆积分偏移
+ *   yaw_pos0 : 进入使能时的电机位置(弧度), 即"正对角度"的零点
+ *   angle_yaw: ch[3] 积分出来的偏移量(度), 在 VT13_read_data 里累加
+ * IMU 的 yaw_total 仅作参考/调试, 限位用电机位置判断。
+ */
+static float yaw_pos0    = 0.0f;    /* 零点对应的电机位置(弧度) */
+static uint8_t yaw_inited = 0;      /* 是否已记录零点 */
+
+/**
+  * @brief 更新 Yaw 轴目标位置并限位
+  * @retval 限位后的目标位置(弧度)
+  */
+static float Gimbal_YawTarget(void)
+{
+    /* 首次进入时以当前电机位置作为零点("正对角度") */
+    if (!yaw_inited)
+    {
+        yaw_pos0    = data_motor.Pit_motor_measure[2].pos;
+        yaw_inited  = 1;
+        VT13_data_rc.angle_yaw = 0.0f;
+    }
+
+    /* 度 -> 弧度, 叠加到零点上 */
+    float target = yaw_pos0 + VT13_data_rc.angle_yaw * DEG2RAD;
+
+    /* 限位: 越界则把积分量钳回去, 避免继续推杆时无限累积 */
+    if (target > YAW_POS_MAX)
+    {
+        target = YAW_POS_MAX;
+        VT13_data_rc.angle_yaw = (target - yaw_pos0) * RAD2DEG;
+    }
+    else if (target < YAW_POS_MIN)
+    {
+        target = YAW_POS_MIN;
+        VT13_data_rc.angle_yaw = (target - yaw_pos0) * RAD2DEG;
+    }
+
+    return target;
 }
 
 /* ==========================================================================
@@ -150,7 +195,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_FRONT_POS,   0, 50.0f, 1.0f, -0.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_FRONT02_POS, 0, 200.0f, 5.0f, -1.8f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 300.0f, 0.5f, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 300.0f, 0.5f, 0);osDelay(1);
                 /* 变 2 -> 往后走进 FRONT2BACK; 变 0 -> 停 */
                 if (status != last_status)
                 {
@@ -190,7 +235,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 100.0f, 0.5f, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.5f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 300.0f, 0.5f, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 300.0f, 0.5f, 0);osDelay(1);
             }
                 /* 吊射优先: status_ammo == 1 时切入 DIAOSHE */
                 if (VT13_data_rc.status_ammo == 1)
@@ -216,7 +261,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_FRONT_POS,   0,    6.0f, 1.0f, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_FRONT02_POS, -0.1f, 10.0f, 3.0f, -0.7f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 300.0f, 0.5f, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 300.0f, 0.5f, 0);osDelay(1);
                 if (pos1 < B2F_DONE_POS)
                 {
                     gimbal_mode = GIMBAL_MODE_FRONT;
@@ -240,7 +285,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_F2B01_POS,  0,    6.0f, 1.0f, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS,   0.1f, 10.0f, 3.0f, 0.8f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 300.0f, 0.5f, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 300.0f, 0.5f, 0);osDelay(1);
                 if (pos1 > F2B_DONE_POS)
                 {
                     gimbal_mode = GIMBAL_MODE_BACK;
@@ -264,7 +309,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_DIAOSHE_POS, 0, 80.0f, 2.0f, -1.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS,    0, 500.0f, 5.0f,  3.5f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 300.0f, 0.5f, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 300.0f, 0.5f, 0);osDelay(1);
                 /* status_ammo 退出 1 -> 回到 BACK */
                 if (VT13_data_rc.status_ammo != 1)
                 {
