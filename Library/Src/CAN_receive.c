@@ -25,12 +25,12 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     {//回去的id按照实际修改
         switch (rx_header.StdId)
         {
-            case 0x201: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[0], rx_data); break;	
-            case 0x202: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[1], rx_data); break;	
-            case 0x203: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[2], rx_data); break;	
-            case 0x204: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[3], rx_data); break;	
-            case 0x205: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[4], rx_data); break;
-            case 0x206: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[5], rx_data); break;
+            // case 0x201: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[0], rx_data); break;	
+            // case 0x202: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[1], rx_data); break;	
+            // case 0x203: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[2], rx_data); break;	
+            // case 0x204: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[3], rx_data); break;	
+            // case 0x205: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[4], rx_data); break;
+            // case 0x206: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[5], rx_data); break;
             case 0x11: DM_motor_fbdata(&data_motor.Pit_motor_measure[0], rx_data); break;
             case 0x12: DM_motor_fbdata(&data_motor.Pit_motor_measure[1], rx_data); break;
             case 0x13: DM_motor_fbdata(&data_motor.Pit_motor_measure[2], rx_data); break;
