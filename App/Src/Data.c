@@ -69,7 +69,6 @@ void Data_Task(void const * argument)
         osDelay(1);   /* 1ms 基准, 由 tick_div 分频到 5ms */
     }
 }
-}
 
 void usart_printf(UART_HandleTypeDef *huart, const char *fmt, ...)
 {
