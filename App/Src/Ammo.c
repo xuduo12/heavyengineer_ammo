@@ -19,8 +19,8 @@
 /* ==========================================================================
  * 可调参数
  * ========================================================================== */
-#define AMMO_PERIOD_MS        4        /* 任务实际周期(ms), 250Hz */
-#define AMMO_TICK_DIV         4        /* 分频: 基准 1ms * 4 = 4ms */
+#define AMMO_PERIOD_MS        2        /* 任务实际周期(ms), 500Hz */
+#define AMMO_TICK_DIV         2        /* 分频: 基准 1ms * 2 = 2ms */
 #define SHOOT_FLAG_HOLD_MS    4500     /* 检测到发弹后 shoot_flag 保持为 0 的时长 */
 #define MOTOR_FLT_FS_HZ       1000.0f  /* 转速滤波采样率(与 CAN 反馈率一致) */
 #define AMMO_ARM_BLANK_MS     6000     /* 切到发射状态后先空转, 期间不允许发弹(ms) */
