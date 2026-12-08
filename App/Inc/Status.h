@@ -7,6 +7,13 @@
 #include "PID.h"
 #include "INS.h"
 #include "referee.h"
+#include ""
 #include "remote_control.h"
 
+typedef enum
+{
+    AMMO_ZERO = 0,
+    AMMO_SHOOTING,
+    AMMO_BACK,
+} ammo_state_t;
 #endif
