@@ -103,19 +103,17 @@ void c2g_send_data(CAN_HandleTypeDef *hcan)
 uint8_t can_send_data(CAN_HandleTypeDef *hcan , uint16_t id , uint8_t *data , uint32_t len)
 {	
 	CAN_TxHeaderTypeDef	tx_header;
-	uint32_t mailbox;          /* HAL 的输出参数: 实际使用的邮箱号 */
 	
 	tx_header.StdId = id;
 	tx_header.ExtId = 0;
 	tx_header.IDE   = 0;
 	tx_header.RTR   = 0;
 	tx_header.DLC   = len;
-
-	if(HAL_CAN_AddTxMessage(hcan , &tx_header , data , &mailbox) != HAL_OK) 
+	if(HAL_CAN_AddTxMessage(hcan , &tx_header , data , (uint32_t*)CAN_TX_MAILBOX0) != HAL_OK) 
     {
-		if(HAL_CAN_AddTxMessage(hcan , &tx_header , data , &mailbox) != HAL_OK) 
+		if(HAL_CAN_AddTxMessage(hcan , &tx_header , data , (uint32_t*)CAN_TX_MAILBOX1) != HAL_OK) 
         {
-			HAL_CAN_AddTxMessage(hcan , &tx_header , data , &mailbox);
+			HAL_CAN_AddTxMessage(hcan , &tx_header , data , (uint32_t*)CAN_TX_MAILBOX2);
         }
     }
     return 0;
