@@ -18,8 +18,8 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK)
         return;
 
-    /* 板间通信(0x500~0x533): 交给 RobotC2C 分片重组。
-     * 中断里只复制入队, 不解码、不执行动作。 */
+    /* 板间通信(0x500~0x533): 交给 RobotC2C 分片重组�?
+     * 中断里只复制入队, 不解码�?�不执行动作�? */
     RobotC2C_OnCanFrame(hcan == &hcan1 ? 1U : 2U, (uint16_t)rx_header.StdId, rx_data, (size_t)rx_header.DLC, HAL_GetTick());
     if(hcan == &hcan1)
     {//回去的id按照实际修改
@@ -33,7 +33,16 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
             case 0x206: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[5], rx_data); break;
             case 0x11: DM_motor_fbdata(&data_motor.Pit_motor_measure[0], rx_data); break;
             case 0x12: DM_motor_fbdata(&data_motor.Pit_motor_measure[1], rx_data); break;
-			default: break;
+            default: break;
+        }
+    }
+    else if(hcan == &hcan2)
+    {
+        switch (rx_header.StdId)
+        {
+            /* ���̵��: ���� 0x207, ����֡�� CAN2 �� 0x1FF �� 3 �� */
+            case 0x207: DJ_motor_fbdata(&data_motor.Trigger_motor_measure, rx_data); break;
+            default: break;
         }
     }
 }
