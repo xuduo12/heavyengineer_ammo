@@ -126,8 +126,8 @@ void Gimbal_Task(void const * argument)
         {
             /* -------------------------------------------------- ZERO */
             case GIMBAL_MODE_ZERO:
-                DM_motor_enable(&hcan1, 0x1);
-                DM_motor_enable(&hcan1, 0x2);
+                // DM_motor_enable(&hcan1, 0x1);
+                // DM_motor_enable(&hcan1, 0x2);
                 DM_motor_enable(&hcan1, 0x3);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, 0, 0, 0, 0, 0);
