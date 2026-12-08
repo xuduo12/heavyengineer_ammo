@@ -191,7 +191,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 100.0f, 0.5f, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.5f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
+                DM_motor_zeroset(&hcan1, 0x3);osDelay(1);
             }
                 /* 吊射优先: status_ammo == 1 时切入 DIAOSHE */
                 if (VT13_data_rc.status_ammo == 1)
