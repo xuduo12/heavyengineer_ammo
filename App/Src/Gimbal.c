@@ -72,6 +72,7 @@ static void Gimbal_EnableMotors(void)
 {
     if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
     if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
+    if (data_motor.Pit_motor_measure[2].err == 0) DM_motor_enable(&hcan1, 0x3);
 }
 
 /* ==========================================================================
