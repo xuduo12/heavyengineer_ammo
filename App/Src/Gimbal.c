@@ -94,9 +94,9 @@ void Gimbal_Task(void const * argument)
     /* BACK 状态基准: 进入时记录, 摇杆偏移量在此基础上累加 */
     static float back_pos0 = 0.0f;   /* 进入 BACK 时的 0x1 电机位置(弧度) */
 
-    DM_motor_enable(&hcan1, 0x1);
-    DM_motor_enable(&hcan1, 0x2);
-    DM_motor_enable(&hcan1, 0x3);
+    DM_motor_enable(&hcan1, 0x1);osDelay(1);
+    DM_motor_enable(&hcan1, 0x2);osDelay(1);
+    DM_motor_enable(&hcan1, 0x3);osDelay(1);
 
     uint8_t tick_div = 0;
 
@@ -128,10 +128,10 @@ void Gimbal_Task(void const * argument)
             case GIMBAL_MODE_ZERO:
                 DM_motor_enable(&hcan1, 0x1);osDelay(1);
                 DM_motor_enable(&hcan1, 0x2);osDelay(1);
-                DM_motor_enable(&hcan1, 0x3);
+                DM_motor_enable(&hcan1, 0x3);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, 0, 0, 0, 0, 0);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
                 /* 变 1 -> 往回走进 BACK2FRONT; 变 2 -> 直接对齐 BACK */
                 if (status != last_status)
                 {
@@ -151,7 +151,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_FRONT_POS,   0, 50.0f, 1.0f, -0.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_FRONT02_POS, 0, 200.0f, 5.0f, -1.8f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
                 /* 变 2 -> 往后走进 FRONT2BACK; 变 0 -> 停 */
                 if (status != last_status)
                 {
@@ -191,7 +191,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 100.0f, 0.5f, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.5f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
             }
                 /* 吊射优先: status_ammo == 1 时切入 DIAOSHE */
                 if (VT13_data_rc.status_ammo == 1)
@@ -217,7 +217,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_FRONT_POS,   0,    6.0f, 1.0f, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_FRONT02_POS, -0.1f, 10.0f, 3.0f, -0.7f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
                 if (pos1 < B2F_DONE_POS)
                 {
                     gimbal_mode = GIMBAL_MODE_FRONT;
@@ -241,7 +241,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_F2B01_POS,  0,    6.0f, 1.0f, 0);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS,   0.1f, 10.0f, 3.0f, 0.8f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
                 if (pos1 > F2B_DONE_POS)
                 {
                     gimbal_mode = GIMBAL_MODE_BACK;
@@ -265,7 +265,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_DIAOSHE_POS, 0, 80.0f, 2.0f, -1.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS,    0, 500.0f, 5.0f,  3.5f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
                 /* status_ammo 退出 1 -> 回到 BACK */
                 if (VT13_data_rc.status_ammo != 1)
                 {
