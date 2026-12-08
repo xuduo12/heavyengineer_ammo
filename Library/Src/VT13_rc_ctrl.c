@@ -103,6 +103,11 @@ void VT13_read_data(VT13_data_rc_t *VT13_data_rc)
      * angle_pitch 保存的是"相对进入 BACK 时 IMU 角度的偏移量(度)"
      * 范围由 Gimbal 里换算成电机位置后再限位 */
     VT13_data_rc->angle_pitch -= (VT13_data_rc->VT13_ctrl->rc.ch[2] * 1.0f / 2000.0f);
+
+    /* yaw 摇杆积分: ch[3] 积分出 yaw 目标角(度)
+     * angle_yaw 是 0x3 电机目标位置(弧度)的换算源, 限位在 Gimbal 里做
+     * 与 speed_yaw 互不影响: speed_yaw 直接取 ch[3] 原始值 */
+    VT13_data_rc->angle_yaw -= (VT13_data_rc->VT13_ctrl->rc.ch[3] * 1.0f / 2000.0f);
 	switch (VT13_data_rc->VT13_ctrl->rc.mode_sw)
     {
         case 0: VT13_data_rc->status_chassis = 0; VT13_data_rc->status_gimbal = 0; break;
