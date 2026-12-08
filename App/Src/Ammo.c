@@ -39,10 +39,12 @@
 #define TRIGGER_SHOOT_RPM     (-1000)  /* 正常拨弹转速(rpm, 负 = 拨弹方向) */
 #define TRIGGER_BACK_RPM      (600)    /* 退弹倒转转速(rpm) */
 
-#define TRIGGER_WAIT_TICKS    50       /* 起转后等待这么多拍再判卡弹 */
-#define TRIGGER_BACK_TICKS    50       /* 每次退弹持续拍数 */
+/* 拍数阈值: 注意拍长 = AMMO_PERIOD_MS(2ms), 不是原 Status.c 的 10ms
+ * 原 50 拍 @10ms = 500ms, 这里换算成 500ms / 2ms = 250 拍 */
+#define TRIGGER_WAIT_TICKS    (500 / AMMO_PERIOD_MS)  /* 起转后等待 500ms 再判卡弹 */
+#define TRIGGER_BACK_TICKS    (500 / AMMO_PERIOD_MS)  /* 每次退弹持续 500ms */
 #define TRIGGER_STALL_RPM     (-40)    /* 转速高于此值视为卡弹 */
-#define TRIGGER_STALL_TICKS   3        /* 连续满足这么多拍才判卡弹 */
+#define TRIGGER_STALL_TICKS   (30 / AMMO_PERIOD_MS)   /* 连续 30ms 满足才判卡弹 */
 #define TRIGGER_STALL_MAX     3        /* 连续卡弹这么多次后停车保护 */
 
 /* 弹速-转速标定表(弹速 m/s : 转速 rpm), 供调参参考 */
