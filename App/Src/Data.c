@@ -18,11 +18,9 @@ extern data_g2c_chassis_t data_g2c_chassis;
 extern data_c2g_chassis_t data_c2g_chassis;
 extern data_ins_t data_ins;
 extern VT13_data_rc_t VT13_data_rc;
-extern pid_type_def PID_ammo_vel[6];
-extern ADRC_type_def ADRC_ammo[6];
 link_ctrl_t link_ctrl;
-extern float ammo_speed_lpf[6];   /* Ammo.c 里滑动平均滤波后的转速 */
-/* Ammo.c 里打弹掉速记录（每发更新一次） */
+extern float ammo_speed_lpf[6];   /* Ammo.c 里滑动平均滤波后的转�? */
+/* Ammo.c 里打弹掉速记录（每发更新�?次） */
 extern float    ammo_dip_peak[6];
 extern float    ammo_dip_max[6];
 extern uint16_t ammo_drop_count;
@@ -47,10 +45,10 @@ void Data_Task(void const * argument)
         referee_unpack_fifo_data();   // 解析裁判系统 0310/0311 等帧
         rc_read_data(&data_rc);
         VT13_read_data(&VT13_data_rc);
-        /* 板间通信收发维护: 推进分片重组、发心跳(0x501)、驱动发送队列。
-         * 必须每周期调用, 否则底盘收不到云台心跳, 0x511 也发不出去。 */
+        /* 板间通信收发维护: 推进分片重组、发心跳(0x501)、驱动发送队列�??
+         * 必须每周期调�?, 否则底盘收不到云台心�?, 0x511 也发不出去�?? */
         LinkBridge_Service(HAL_GetTick());
-        /* 收 0x510 命令 + 发 0x511 反馈(内部已调用 build_feedback) */
+        /* �? 0x510 命令 + �? 0x511 反馈(内部已调�? build_feedback) */
         LinkBridge_Update(HAL_GetTick());
         osDelay(5);
     }
