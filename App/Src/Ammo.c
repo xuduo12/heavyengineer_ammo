@@ -298,8 +298,8 @@ void Ammo_Task(void const * argument)
 #endif
                 }
 
-                DJ_124_ctrl(&hcan1, 0x200, ammo_out[0], ammo_out[1], ammo_out[2], ammo_out[3]); /* 0-3 */
-                DJ_124_ctrl(&hcan1, 0x1FF, ammo_out[4], ammo_out[5], 0, 0);                    /* 4-5 */
+                // DJ_124_ctrl(&hcan1, 0x200, ammo_out[0], ammo_out[1], ammo_out[2], ammo_out[3]); /* 0-3 */
+                // DJ_124_ctrl(&hcan1, 0x1FF, ammo_out[4], ammo_out[5], 0, 0);                    /* 4-5 */
             }
             break;
 
