@@ -1,8 +1,12 @@
 /**
   * @file    Ammo.c
-  * @brief   发射(拨盘)任务: 六路摩擦轮速度环 + 发弹检测 + 发数补偿
+  * @brief   发射任务: 六路摩擦轮速度环 + 拨盘(卡弹检测/退弹) + 发弹检测 + 发数补偿
   *
-  * 只有 status_ammo == 1 时才驱动拨盘与摩擦轮, 其余状态全部停机。
+  * 硬件分配:
+  *   摩擦轮 0x201~0x206 (CAN1), 控制帧 0x200(0~3) / 0x1FF(4~5)
+  *   拨盘   反馈 0x207     (CAN2), 控制帧 0x1FF 第 3 槽 (CAN2)
+  *
+  * 激活条件: 只有 status_ammo == 1 时才驱动摩擦轮与拨盘, 其余状态全部停机。
   */
 #include "Ammo.h"
 #include "chassis.h"
@@ -24,6 +28,22 @@
 
 #define USE_PID               1        /* 速度环算法选择: 1=PID, 0=ADRC */
 #define USE_ADRC              0
+
+/* ---- 拨盘(0x207, CAN2) ---- */
+#define TRIGGER_PID_KP        12.0f    /* 拨盘速度环 Kp */
+#define TRIGGER_PID_KI        0.2f     /* 拨盘速度环 Ki */
+#define TRIGGER_PID_KD        2.0f     /* 拨盘速度环 Kd */
+#define TRIGGER_PID_MAX_OUT   8000.0f  /* 输出限幅 */
+#define TRIGGER_PID_MAX_IOUT  0.0f     /* 积分限幅(0 = 无积分限幅) */
+
+#define TRIGGER_SHOOT_RPM     (-1000)  /* 正常拨弹转速(rpm, 负 = 拨弹方向) */
+#define TRIGGER_BACK_RPM      (600)    /* 退弹倒转转速(rpm) */
+
+#define TRIGGER_WAIT_TICKS    50       /* 起转后等待这么多拍再判卡弹 */
+#define TRIGGER_BACK_TICKS    50       /* 每次退弹持续拍数 */
+#define TRIGGER_STALL_RPM     (-40)    /* 转速高于此值视为卡弹 */
+#define TRIGGER_STALL_TICKS   3        /* 连续满足这么多拍才判卡弹 */
+#define TRIGGER_STALL_MAX     3        /* 连续卡弹这么多次后停车保护 */
 
 /* 弹速-转速标定表(弹速 m/s : 转速 rpm), 供调参参考 */
 #if 0

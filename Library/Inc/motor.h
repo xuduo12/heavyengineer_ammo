@@ -63,12 +63,12 @@
 
 /**
   * @brief                  适用M3508、M2006、GM6020、DM3519
-  * @param  ecd             转子编码器角度
-  * @param  speed_rpm       当前转速
+  * @param  ecd             转子编码器角�?
+  * @param  speed_rpm       当前转�??
   * @param  given_current   实际电流
   * @param  temperate       转子温度
   * @param  last_ecd        上一帧编码器角度
-  * @param  last_speed      上一帧转速
+  * @param  last_speed      上一帧转�?
   */
 typedef struct
 {
@@ -80,18 +80,18 @@ typedef struct
     int16_t last_ecd;
     int16_t last_speed;
 
-    /* ---- 转速滤波 (在 CAN 中断回调里以 1kHz 更新) ---- */
+    /* ---- 转�?�滤�? (�? CAN 中断回调里以 1kHz 更新) ---- */
     float   speed_ma;      /* 滑动平均输出 */
-    float   speed_lp;      /* 一阶低通输出, 控制/统计用这个 */
+    float   speed_lp;      /* �?阶低通输�?, 控制/统计用这�? */
     float   ma_buf[8];     /* 滑动平均环形缓冲 */
-    float   ma_sum;        /* 滑动平均累加和 */
-    uint8_t ma_idx;        /* 环形缓冲写指针 */
-    uint8_t ma_cnt;        /* 已填充个数 */
-    uint8_t ma_win;        /* 上次使用的窗口长度, 用于检测在线改动 */
-    uint8_t lp_init;       /* 低通首次调用标志 */
+    float   ma_sum;        /* 滑动平均累加�? */
+    uint8_t ma_idx;        /* 环形缓冲写指�? */
+    uint8_t ma_cnt;        /* 已填充个�? */
+    uint8_t ma_win;        /* 上次使用的窗口长�?, 用于�?测在线改�? */
+    uint8_t lp_init;       /* 低�?�首次调用标�? */
     uint8_t flt_init;      /* 滑动平均首次调用标志 */
 
-    /* ---- 掉速峰值 (1kHz 中断里维护, 任务读后清零) ---- */
+    /* ---- 掉�?�峰�? (1kHz 中断里维�?, 任务读后清零) ---- */
     float   speed_dip_peak;
 }motor_measure_DJ_t;
 
@@ -120,7 +120,7 @@ typedef struct
 }motor_measure_DM_t;
 
 /**
-  * @brief                          电机报文结构体
+  * @brief                          电机报文结构�?
   * @param Chassis_motor_measure    底盘电机报文
   * @param Pit_motor_measure        PIT电机报文
   * @param Yaw_motor_measure        Yaw电机报文
@@ -129,6 +129,7 @@ typedef struct
  typedef struct
  {
     motor_measure_DJ_t Ammo_motor_measure[6];
+    motor_measure_DJ_t Trigger_motor_measure;  /* ���̵��: ���� 0x207, ���� 0x1FF, ���� CAN2 */
     motor_measure_DM_t Yaw_motor_measure;
 	  motor_measure_DM_t Pit_motor_measure[2];
  }data_motor_t;
