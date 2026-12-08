@@ -67,17 +67,12 @@ gimbal_mode_e gimbal_mode = GIMBAL_MODE_ZERO;
  * 内部辅助
  * ========================================================================== */
 
-/** @brief 无条件使能三个俯仰电机
- *
- * 不能用 err == 0 作为使能前提:
- * 电机处于错误态(红灯)时反馈的 err 非 0, 若因此跳过使能帧,
- * 电机永远无法从错误态恢复 -> 必须每个周期持续发使能帧。
- */
+/** @brief 按上报状态决定是否使能俯仰电机 */
 static void Gimbal_EnableMotors(void)
 {
-    DM_motor_enable(&hcan1, 0x1);
-    DM_motor_enable(&hcan1, 0x2);
-    DM_motor_enable(&hcan1, 0x3);
+    if (data_motor.Pit_motor_measure[0].err == 0) DM_motor_enable(&hcan1, 0x1);
+    if (data_motor.Pit_motor_measure[1].err == 0) DM_motor_enable(&hcan1, 0x2);
+    if (data_motor.Pit_motor_measure[2].err == 0) DM_motor_enable(&hcan1, 0x3);
 }
 
 /* ==========================================================================
