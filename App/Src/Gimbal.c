@@ -96,6 +96,7 @@ void Gimbal_Task(void const * argument)
 
     DM_motor_enable(&hcan1, 0x1);
     DM_motor_enable(&hcan1, 0x2);
+    DM_motor_enable(&hcan1, 0x3);
 
     uint8_t tick_div = 0;
 
@@ -127,8 +128,10 @@ void Gimbal_Task(void const * argument)
             case GIMBAL_MODE_ZERO:
                 DM_motor_enable(&hcan1, 0x1);
                 DM_motor_enable(&hcan1, 0x2);
+                DM_motor_enable(&hcan1, 0x3);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, 0, 0, 0, 0, 0);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);
                 /* 变 1 -> 往回走进 BACK2FRONT; 变 2 -> 直接对齐 BACK */
                 if (status != last_status)
                 {
@@ -148,6 +151,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_FRONT_POS,   0, 50.0f, 1.0f, -0.5f);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_FRONT02_POS, 0, 200.0f, 5.0f, -1.8f);
+                DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_FRONT02_POS, 0, 0, 0, 0);
                 /* 变 2 -> 往后走进 FRONT2BACK; 变 0 -> 停 */
                 if (status != last_status)
                 {
