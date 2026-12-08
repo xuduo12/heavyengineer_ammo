@@ -74,7 +74,6 @@ App/Src/Ammo.c \
 App/Src/Chassis.c \
 App/Src/Data.c \
 App/Src/Gimbal.c \
-App/Src/Status.c \
 App/Src/link_bridge.c \
 Library/Src/dm_imu.c \
 App/Src/INS.c \
