@@ -126,11 +126,11 @@ void Gimbal_Task(void const * argument)
         {
             /* -------------------------------------------------- ZERO */
             case GIMBAL_MODE_ZERO:
-                DM_motor_enable(&hcan1, 0x1);osDelay(1);
+                DM_motor_enable(&hcan1, 0x1);
                 DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, 0);osDelay(1);
-                DM_motor_enable(&hcan1, 0x2);osDelay(1);
+                DM_motor_enable(&hcan1, 0x2);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, 0, 0, 0, 0, 0);osDelay(1);
-                DM_motor_enable(&hcan1, 0x3);osDelay(1);
+                DM_motor_enable(&hcan1, 0x3);
                 DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
                 /* 变 1 -> 往回走进 BACK2FRONT; 变 2 -> 直接对齐 BACK */
                 if (status != last_status)
@@ -148,7 +148,7 @@ void Gimbal_Task(void const * argument)
 
             /* ------------------------------------------------- FRONT */
             case GIMBAL_MODE_FRONT:
-                Gimbal_EnableMotors();osDelay(1);
+                Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_FRONT_POS,   0, 50.0f, 1.0f, -0.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_FRONT02_POS, 0, 200.0f, 5.0f, -1.8f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x3, 0, 0, 0, 0, 0);osDelay(1);
