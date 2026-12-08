@@ -131,7 +131,7 @@ typedef struct
     motor_measure_DJ_t Ammo_motor_measure[6];
     motor_measure_DJ_t Trigger_motor_measure;  /* 拨盘电机: 反馈 0x207, 控制 0x1FF, 挂在 CAN2 */
     motor_measure_DM_t Yaw_motor_measure;
-	  motor_measure_DM_t Pit_motor_measure[2];
+	  motor_measure_DM_t Pit_motor_measure[3];
  }data_motor_t;
 
 int float_to_uint(float x , float x_min , float x_max , int bits);
