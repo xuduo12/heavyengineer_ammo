@@ -48,7 +48,9 @@ typedef struct
 {
     uint8_t  bus;        /**< 1=CAN1，2=CAN2 */
     uint16_t id;         /**< 11 位标准帧 ID，<= 0x7FF */
-    bool     tx;         /**< true=发送通道，false=接收通道 */
+    bool     tx;         /**< true = **本板发布**这条通道（发送）；false = 本板接收。
+                          *   注意语义方向：它不是"C2C 的收/发模式"，而是
+                          *   "这块板子在这条通道上是发送方还是接收方"。 */
     bool     short_frame;/**< true=8 字节单帧（无分片头、无 CRC） */
     uint32_t timeout_ms; /**< 接收通道的在线判定超时；也必须 < INT32_MAX */
 } c2c_route_t;
@@ -89,11 +91,12 @@ bool C2C_Publish(unsigned channel, const void *data, size_t size);
 bool C2C_OnCanFrame(uint8_t bus, uint16_t id, const uint8_t *data, size_t size, uint32_t now);
 
 /**
-  * @brief 传输层主循环：排空接收队列 + 每个发送通道最多推一片
+  * @brief 传输层主循环：排空接收队列 + 按预算推进各发送通道
   * @param now HAL_GetTick()
   * @note  必须由唯一一个任务按固定周期调用（本工程在 Data_Task 里，5ms）。
-  *        每调用一次，每个发送通道最多发一片，因此一条 32 字节命令（9 片）
-  *        约需 9 个周期组完。不会阻塞。
+  *        每次调用最多发出 LINK_TX_FRAMES_PER_SERVICE 片（在 LinkConfig.h 里调），
+  *        通道间轮转分享这个预算，因此一条 32 字节命令（9 片）约两个周期发完。
+  *        不会阻塞：邮箱满时原地保留，下一周期继续。
   */
 void C2C_Service(uint32_t now);
 
