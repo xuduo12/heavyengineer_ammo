@@ -27,25 +27,10 @@
 
 /* ==========================================================================
  * 反馈快照（由控制任务填写，每周期一次）
+ * --------------------------------------------------------------------------
+ * 类型 link_feedback_snapshot_t 定义在 LinkProtocol.h 里，
+ * 与线上反馈格式 link_feedback_t 相邻，便于对照阅读。
  * ========================================================================== */
-
-/**
-  * @brief 本板实测状态快照
-  * @note  各字段是否可信由 LINK_FB_*_READY 位表示；没有收到电机反馈的轴
-  *        不要置位，更不要填 0 冒充实测值。
-  */
-typedef struct
-{
-    uint8_t flags;               /**< LINK_FB_* 就绪位 */
-    uint8_t view;                /**< 观察模式回显 */
-    uint8_t fault;               /**< 0 正常 / 1 链路或输出保护 / 2 数据非法 */
-    float   yaw_deg;             /**< yaw 累计角，度 */
-    float   yaw_speed_rad_s;     /**< yaw 角速度，rad/s */
-    float   pitch1_deg;          /**< 上俯仰位置，度 */
-    float   pitch2_deg;          /**< 下俯仰位置，度 */
-    float   yaw_stick_rate_deg_s;/**< yaw 摇杆速率，deg/s */
-    float   yaw_mouse_rate_deg_s;/**< yaw 鼠标速率，deg/s */
-} link_feedback_snapshot_t;
 
 /* ==========================================================================
  * 操控输入（供 App 层任务读取）
@@ -79,7 +64,7 @@ typedef struct
     uint8_t  mouse_buttons;       /**< 鼠标按键位图 */
 
     /* ---- 诊断计数 ---- */
-    uint32_t last_rx_ms;          /**< 最近一次收到合法操控帧的本板时刻 */
+    uint32_t last_rx_ms;          /**< 最近一次收到合法操控帧的本板时刻（等价 received_ms） */
     uint32_t invalid_messages;    /**< 收到但解码失败的帧数 */
     uint32_t tx_rejected;         /**< 反馈发送被拒次数 */
 } link_input_t;
@@ -90,9 +75,6 @@ typedef struct
 
 /** 当前操控输入，由 LinkGimbal_Update 每周期刷新。读取请用 LinkGimbal_GetInput。 */
 extern link_input_t link_input;
-
-/** 对端（底盘板）心跳是否在线，供上层区分"对端挂了"还是"命令通道挂了"。 */
-extern bool link_peer_online;
 
 /**
   * @brief 提交本板实测快照，供下一次 LinkGimbal_Update 打包外发

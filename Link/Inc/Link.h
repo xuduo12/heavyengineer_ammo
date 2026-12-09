@@ -35,6 +35,7 @@
 #include "LinkChannel.h"
 #include "LinkGimbal.h"
 #include "LinkTypes.h"
+#include "can.h"
 
 /* ==========================================================================
  * 链路状态（诊断 / 状态灯 / 上位机）

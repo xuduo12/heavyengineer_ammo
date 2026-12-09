@@ -46,10 +46,20 @@
 
 #include "Link.h"
 #include "LinkGimbal.h"
+#include "RobotConfig.h"
 #include "cmsis_os.h"
-#include "dm_imu.h"
 #include "motor.h"
 #include "struct_typedef.h"
+
+/* ==========================================================================
+ * 全局单例（定义在各自模块里，本文件只读）
+ * ========================================================================== */
+/** 全车电机反馈（motor.c 定义，CAN 中断里由 CAN_motor.c 填充） */
+extern data_motor_t data_motor;
+/** VT13 遥控器挡位与积分量（VT13_rc_ctrl.c 维护） */
+extern VT13_data_rc_t VT13_data_rc;
+/** HAL 的 CAN1 句柄（can.c 定义） */
+extern CAN_HandleTypeDef hcan1;
 
 /* ==========================================================================
  * 机械限位与目标位置（单位：弧度）

@@ -5,7 +5,9 @@
 #include "crc_ref.h"
 #include "string.h"
 #include "fifo.h"
-#include "bsp_uart.h"
+/* 注：原先这里 include 了 "bsp_uart.h"（Bsp 层的一个空头文件）。
+ * 重构后 Bsp 层已并入 Link/ 与 Core/，且该头文件没有任何声明可依赖，
+ * 因此去掉这条 include。裁判系统串口句柄由 referee.c 内部 extern 获得。 */
 
 /* USART6 同时接图传链路的 0310/0311 和 VT13 遥控器, 均为 921600。
  * 必须能装下最大的一帧: 0310 = 5(头) + 2(cmd) + 300(data) + 2(CRC16) = 309 字节 */
