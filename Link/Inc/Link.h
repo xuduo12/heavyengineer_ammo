@@ -34,6 +34,7 @@
 #include "LinkConfig.h"
 #include "LinkChannel.h"
 #include "LinkGimbal.h"
+#include "LinkIsr.h"
 #include "LinkTypes.h"
 #include "can.h"
 

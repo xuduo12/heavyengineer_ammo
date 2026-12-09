@@ -1,6 +1,0 @@
-#ifndef ROBOT_CONFIG_H
-#define ROBOT_CONFIG_H
-#define ROBOT_ENABLE_CAN1 1
-#define ROBOT_ENABLE_CAN2 1
-#define ROBOT_MOTOR_OUTPUT_ENABLED 0
-#endif
