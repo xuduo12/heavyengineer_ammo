@@ -35,6 +35,14 @@ BUILD_DIR = build
 # source
 ######################################
 # C sources
+#
+# 本工程的代码分四层（详见 docs/架构说明.md）：
+#   Core/        CubeMX 生成的外设初始化与中断向量，尽量不改
+#   Link/        双板通信（唯一一份实现），App 层只包含 Link.h
+#   App/         任务与业务逻辑（优先级高的控制任务在这里）
+#   Library/     可复用的设备驱动与算法，与具体车型无关
+#   Drivers/     STM32 HAL 与 CMSIS，Vendor 代码
+#   Middlewares/ FreeRTOS，Vendor 代码
 C_SOURCES =  \
 Core/Src/main.c \
 Core/Src/gpio.c \
@@ -48,35 +56,35 @@ Core/Src/dma.c \
 Core/Src/usart.c \
 Core/Src/can.c \
 Core/Src/spi.c \
+Link/Src/LinkCan.c \
+Link/Src/LinkTransport.c \
+Link/Src/LinkChannel.c \
+Link/Src/LinkIsr.c \
+Link/Src/LinkProtocol.c \
+Link/Src/LinkGimbal.c \
+Link/Src/Link.c \
+App/Src/CAN_motor.c \
+App/Src/Data.c \
+App/Src/Gimbal.c \
+App/Src/Ammo.c \
+App/Src/Chassis.c \
+App/Src/INS.c \
 Library/Src/BMI088.c \
-Library/Src/c2c.c \
-Library/Src/CAN_receive.c \
 Library/Src/crc_ref.c \
 Library/Src/fifo.c \
 Library/Src/IST8310.c \
 Library/Src/VT13_rc_ctrl.c \
 Library/Src/led.c \
 Library/Src/MahonyAHRS.c \
-Library/Src/GimbalLink.c \
-Library/Src/GimbalLinkProtocol.c \
-Library/Src/RobotC2C.c \
 Library/Src/motor.c \
 Library/Src/PID.c \
 Library/Src/referee.c \
 Library/Src/remote_control.c \
 Library/Src/UART_miniPC.c \
 Library/Src/adrc_intro.c \
-Library/Src/link_c2c.c \
-Library/Src/link_can.c \
 Library/Src/VQF_filter.c \
 Library/Src/alg_filter.c \
-App/Src/Ammo.c \
-App/Src/Chassis.c \
-App/Src/Data.c \
-App/Src/Gimbal.c \
-App/Src/link_bridge.c \
 Library/Src/dm_imu.c \
-App/Src/INS.c \
 Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim.c \
 Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim_ex.c \
 Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc.c \
@@ -164,7 +172,7 @@ AS_INCLUDES =
 # C includes
 C_INCLUDES =  \
 -ICore/Inc \
--IBsp/Inc \
+-ILink/Inc \
 -IApp/Inc \
 -ILibrary/Inc \
 -IDrivers/STM32F4xx_HAL_Driver/Inc \
