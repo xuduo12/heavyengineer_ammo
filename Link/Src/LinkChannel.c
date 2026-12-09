@@ -126,8 +126,14 @@ void LinkChannel_Service(uint32_t now)
     link_channel_status.service_ms = now;
 
     /* ---- 心跳：按 LINK_HEARTBEAT_MS 节拍发布 ----
-     * 内容：[0]=版本 [1]=0 [2]=1 [3]=本节点号 [4..7]=本板毫秒时间戳(小端)
-     * 前两字节由传输层写成消息序号，因此实际线上是 [seq_lo seq_hi ver 0 1 node t0..t3]。 */
+     * 应用数据布局（6 字节）：[0]=版本 [1]=保留 [2]=心跳标识 1 [3]=本节点号
+     *                        [4..7]=本板毫秒时间戳(小端)
+     * 传输层会把前 2 字节改写成消息序号，所以**真正上线**的是：
+     *   [seq_lo seq_hi ver 0 1 node ts_lo ts_lo+1]
+     * 也就是说 4 字节时间戳只有低 2 字节发得出去（单帧就只有 8 字节）。
+     * 当前接收端不解析心跳载荷，只判断"收到过 / 多久没收到"，故不影响功能；
+     * 若将来要在心跳里传递有效信息，请先缩短时间戳字段或改用分片通道。
+     * 详见 docs/双板通信协议.md 第 4 节。 */
     if (!heartbeat_sent || (uint32_t)(now - heartbeat_ms) >= LINK_HEARTBEAT_MS)
     {
         uint8_t data[8] = {0, 0, 1, (uint8_t)LINK_LOCAL_NODE, 0, 0, 0, 0};
