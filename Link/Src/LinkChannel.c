@@ -67,6 +67,15 @@ _Static_assert((int)LINK_CH_CHASSIS_HEARTBEAT == 0 && (int)LINK_CH_GIMBAL_HEARTB
   */
 static int link_index[LINK_CH_COUNT];
 
+/**
+  * @brief 通道在本板上的方向记录
+  * @note  传输层的 route.tx 只表示"这是一条发送通道"，但它不能阻止
+  *        C2C_Publish 往接收通道里塞数据（C2C_OnCanFrame 是跳过 tx 通道的，
+  *        但发送方向反过来没人管）。所以这里单独记一份本板方向，
+  *        让 Publish 只能作用于真正的发送通道。
+  */
+static bool link_is_tx[LINK_CH_COUNT];
+
 /* 心跳发送节拍 */
 static uint32_t heartbeat_ms;
 static bool heartbeat_sent;
@@ -99,10 +108,20 @@ bool LinkChannel_Init(void)
     {
         const link_def_t *d = &link_table[i];
         link_index[i] = -1;
+        link_is_tx[i] = false;
 
-        /* ---- 方向判定：本板是发布方？还是接收方？还是完全不参与？ ---- */
+        /* ---- 方向判定：本板是发布方？接收方？还是完全不参与？
+         *
+         * 三种情况：
+         *   1. 本板就是发布方                    -> 发送通道（tx = true）
+         *   2. 目的为广播(0)或本板               -> 接收通道（tx = false）
+         *   3. 别人之间的通道（两个都不是本板）  -> 完全不登记
+         *
+         * 注意第 2 条的判定必须排除掉"本板无关"的情形：单看
+         * destination 不够，因为广播通道(0)对所有板都成立。 ---- */
         bool tx = (d->source == LINK_LOCAL_NODE);
-        if (!tx && d->destination != 0 && d->destination != LINK_LOCAL_NODE)
+        bool rx = (d->destination == 0 || d->destination == LINK_LOCAL_NODE);
+        if (!tx && !rx)
             continue; /* 别人之间的通道，本板不登记、不监听，省 RAM 和 CPU */
 
         /* ---- 合法性检查：任一通道有问题就整体失败 ---- */
@@ -111,6 +130,7 @@ bool LinkChannel_Init(void)
             goto fail;
 
         link_index[i] = (int)count;
+        link_is_tx[i] = tx;
         routes[count++] = (c2c_route_t){.bus = d->bus,
                                         .id = d->id,
                                         .tx = tx,
@@ -170,7 +190,7 @@ void LinkChannel_Service(uint32_t now)
  * 5. 收发接口
  * ========================================================================== */
 
-/** @brief 通道层是否可用（已初始化且没有配置错误）。 */
+/** @brief 通道层是否可用（已初始化、没有配置错误、且该通道在本板已登记）。 */
 static bool usable(link_channel_t channel)
 {
     return link_channel_status.initialized && !link_channel_status.config_error &&
@@ -186,14 +206,21 @@ bool LinkChannel_OnCanFrame(uint8_t bus, uint16_t id, const uint8_t *data, size_
 
 bool LinkChannel_Publish(link_channel_t channel, const void *data, size_t size)
 {
-    return usable(channel) && C2C_Publish((unsigned)link_index[channel], data, size);
+    /* 只允许往"本板确实是发布方"的通道里写：接收通道调 Publish 一律拒绝，
+     * 否则本板发出去的数据会和收到的快照共用同一块缓冲，语义错乱。 */
+    if (!usable(channel) || !link_is_tx[channel])
+        return false;
+    return C2C_Publish((unsigned)link_index[channel], data, size);
 }
 
 bool LinkChannel_GetSnapshot(link_channel_t channel, c2c_snapshot_t *out, uint32_t now)
 {
     if (out)
         memset(out, 0, sizeof(*out));
-    return usable(channel) && C2C_GetSnapshot((unsigned)link_index[channel], out, now);
+    /* 只读接收通道；对发送通道调用 GetSnapshot 无意义（那是本板自己发的） */
+    if (!usable(channel) || link_is_tx[channel])
+        return false;
+    return C2C_GetSnapshot((unsigned)link_index[channel], out, now);
 }
 
 bool LinkChannel_GetStats(link_channel_t channel, c2c_stats_t *out)

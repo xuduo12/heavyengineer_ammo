@@ -50,11 +50,6 @@ void Link_Update(uint32_t now)
     LinkGimbal_Update(now);
 }
 
-void Link_OnCanFrameIsr(CAN_HandleTypeDef *hcan)
-{
-    HAL_CAN_RxFifo0MsgPendingCallback(hcan);
-}
-
 /* ==========================================================================
  * 读取控制量
  * ========================================================================== */

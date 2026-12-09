@@ -27,13 +27,23 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     CAN_RxHeaderTypeDef rx_header;
     uint8_t rx_data[8];
 
+    /* ---- 总线号：只认 hcan1/hcan2，其它句柄直接忽略 ----
+     * 用显式比较而不是 "hcan1 ? 1 : 2"，否则一旦将来多出一路 CAN，
+     * 不认识的句柄会被静默当成 CAN2，把帧分发到错误的分支上。 */
+    uint8_t bus;
+    if (hcan == &hcan1)
+        bus = 1;
+    else if (hcan == &hcan2)
+        bus = 2;
+    else
+        return;
+
     /* 取帧失败（FIFO 空或被更高优先级抢先）直接返回，不重试 */
     if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK)
         return;
 
     /* 统一时基：一次中断只读一次 tick */
     const uint32_t now = HAL_GetTick();
-    const uint8_t bus = (hcan == &hcan1) ? 1 : 2;
     const uint16_t id = (uint16_t)rx_header.StdId;
     const size_t size = (size_t)rx_header.DLC;
 

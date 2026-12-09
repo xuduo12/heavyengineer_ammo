@@ -229,28 +229,53 @@ bool C2C_OnCanFrame(uint8_t bus, uint16_t id, const uint8_t *data, size_t size, 
   * @param size 净载荷长度
   * @param seq  消息序号
   * @param now  提交时刻
-  * @note  重复/倒序的序号不会刷新 received_ms——否则对端重发旧帧就能
-  *        把"在线"无限延长。只有在通道已超时（对端可能重启过、序号归零）
-  *        时才允许接受倒退的序号。
+  * @note  防重放规则：重复/倒序的序号不会刷新 received_ms，否则对端重发旧帧
+  *        就能把"在线"无限延长。
+  *
+  *        **对端重启的处理**（以前这里是个 bug）：对端重启后序号从 0 重新开始，
+  *        如果只要求"通道已超时才接受倒退序号"，那么重启后发来的小序号会一直被
+  *        当成重复帧丢弃，直到序号追回旧值为止（按 10ms 一条算，可能要等好几分钟）。
+  *        现在的做法：只要距离上一条被接受的报文已经超过一个"静默窗口"
+  *        (LINK_RESYNC_MS)，就把序号基线重置——重启必然伴随一段静默，
+  *        而正常连续发送的间隔远小于这个窗口，所以不会误判。
   */
 static void accept(channel_t *c, const uint8_t *data, uint8_t size, uint16_t seq, uint32_t now)
 {
-    uint16_t delta = (uint16_t)(seq - c->snapshot.sequence);
-    if (c->snapshot.received &&
-        (delta == 0 ||
-         (LinkTime_AgeMs(now, c->snapshot.received_ms) <= c->route.timeout_ms && delta >= 0x8000)))
+    if (c->snapshot.received)
     {
-        c->stats.rx_duplicates++;
-        return;
+        uint32_t age = LinkTime_AgeMs(now, c->snapshot.received_ms);
+        uint16_t delta = (uint16_t)(seq - c->snapshot.sequence);
+
+        /* ---- 静默超过窗口：认为对端可能重启过，序号基线作废，直接接受 ---- */
+        if (age > LINK_RESYNC_MS)
+            goto take; /* 跳过下面的重复判定 */
+
+        /* ---- 完全相同的序号：重复帧 ---- */
+        if (delta == 0)
+        {
+            c->stats.rx_duplicates++;
+            return;
+        }
+
+        /* ---- 序号倒退但仍在超时内：多半是乱序的老帧，丢弃 ---- */
+        if (delta >= 0x8000 && age <= c->route.timeout_ms)
+        {
+            c->stats.rx_duplicates++;
+            return;
+        }
     }
-    uint32_t m = lock();
-    memcpy(c->snapshot.data, data, size);
-    c->snapshot.size = size;
-    c->snapshot.sequence = seq;
-    c->snapshot.received_ms = now;
-    c->snapshot.received = true;
-    c->stats.rx_messages++;
-    unlock(m);
+
+take:
+    {
+        uint32_t m = lock();
+        memcpy(c->snapshot.data, data, size);
+        c->snapshot.size = size;
+        c->snapshot.sequence = seq;
+        c->snapshot.received_ms = now;
+        c->snapshot.received = true;
+        c->stats.rx_messages++;
+        unlock(m);
+    }
 }
 
 /**
