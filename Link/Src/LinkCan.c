@@ -16,9 +16,9 @@ extern CAN_HandleTypeDef hcan2;
   */
 static CAN_HandleTypeDef *link_can_handle(uint8_t bus)
 {
-    if (bus == ROBOT_CAN1_BUS)
+    if (bus == 1)
         return &hcan1;
-    if (bus == ROBOT_CAN2_BUS)
+    if (bus == 2)
         return &hcan2;
     return NULL;
 }

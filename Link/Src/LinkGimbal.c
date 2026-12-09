@@ -170,7 +170,7 @@ static void publish_feedback(uint8_t view, uint32_t now)
         Link_EncodeFeedback(packet, &frame);
     }
 
-    if (!LinkChannel_Publish(LINK_TOPIC_GIMBAL_STATUS, packet, sizeof(packet)))
+    if (!LinkChannel_Publish(LINK_CH_GIMBAL_STATUS, packet, sizeof(packet)))
         link_input.tx_rejected++;
 }
 
@@ -196,7 +196,7 @@ void LinkGimbal_Update(uint32_t now)
     /* ================= [1] 取快照并判断是否为一条新消息 ================= */
     c2c_snapshot_t msg = {0};
     link_command_t cmd = {0};
-    bool fresh = LinkChannel_GetSnapshot(LINK_TOPIC_GIMBAL_COMMAND, &msg, now);
+    bool fresh = LinkChannel_GetSnapshot(LINK_CH_GIMBAL_COMMAND, &msg, now);
 
     /* "新消息"的判据：序号变化或到达时刻变化。用来避免同一条分片组
      * 在每个 5ms 周期里被重复差分计数。 */

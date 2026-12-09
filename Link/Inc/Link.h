@@ -155,10 +155,10 @@ void Link_SetFeedback(const link_feedback_snapshot_t *feedback, uint32_t sample_
 bool Link_Link_State(uint32_t now, link_state_t *out);
 
 /**
-  * @brief 取某个 topic 的收发计数（调试器里看丢包/CRC 错误用）
-  * @param topic 通道名，见 LinkChannel.h 的 link_topic_t
-  * @param out   输出
+  * @brief 取某个通道的收发计数（调试器里看丢包/CRC 错误用）
+  * @param channel 通道名，见 LinkChannel.h 的 link_channel_t
+  * @param out     输出
   */
-bool Link_Stats(link_topic_t topic, c2c_stats_t *out);
+bool Link_Stats(link_channel_t channel, c2c_stats_t *out);
 
 #endif

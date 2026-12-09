@@ -33,7 +33,7 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
 
     /* 统一时基：一次中断只读一次 tick */
     const uint32_t now = HAL_GetTick();
-    const uint8_t bus = (hcan == &hcan1) ? ROBOT_CAN1_BUS : ROBOT_CAN2_BUS;
+    const uint8_t bus = (hcan == &hcan1) ? 1 : 2;
     const uint16_t id = (uint16_t)rx_header.StdId;
     const size_t size = (size_t)rx_header.DLC;
 
