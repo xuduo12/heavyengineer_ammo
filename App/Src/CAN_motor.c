@@ -94,9 +94,9 @@ bool CanMotor_OnFrame(uint8_t bus, uint16_t id, const uint8_t *data, size_t size
     if (!data || size != 8U)
         return false;
 
-    if (bus == ROBOT_CAN1_BUS)
+    if (bus == 1)
         return on_can1(id, data);
-    if (bus == ROBOT_CAN2_BUS)
+    if (bus == 2)
         return on_can2(id, data);
     return false;
 }

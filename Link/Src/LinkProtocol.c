@@ -117,9 +117,11 @@ void Link_EncodeInstruction(uint8_t out[LINK_PROTO_SIZE], const link_command_t *
 
 bool Link_DecodeInstruction(const uint8_t *d, unsigned size, link_command_t *out)
 {
+    /* 允许出现的 flags：三个已定义的位 */
+    const uint8_t valid = LINK_CMD_INPUT_VALID | LINK_CMD_MOTION_ALLOWED | LINK_CMD_STAIR_DEBUG;
+
     /* ---- 帧头与枚举范围检查 ---- */
-    if (!d || !out || size != LINK_PROTO_SIZE || d[0] != LINK_PROTO_VERSION ||
-        (d[1] & ~(LINK_CMD_INPUT_VALID | LINK_CMD_MOTION_ALLOWED | LINK_CMD_STAIR_DEBUG)) ||
+    if (!d || !out || size != LINK_PROTO_SIZE || d[0] != LINK_PROTO_VERSION || (d[1] & (uint8_t)~valid) ||
         d[2] > 2 || d[3] > 2 || (d[10] & ~7U) || d[11] > 2)
         return false;
 
@@ -168,13 +170,12 @@ void Link_EncodeFeedback(uint8_t out[LINK_PROTO_SIZE], const link_feedback_t *v)
 
 bool Link_DecodeFeedback(const uint8_t *d, unsigned size, link_feedback_t *out)
 {
-    static const uint8_t valid_flags = LINK_FB_YAW_READY | LINK_FB_PITCH1_READY |
-                                       LINK_FB_PITCH2_READY | LINK_FB_IMU_VALID |
-                                       LINK_FB_COMPENSATING;
+    const uint8_t valid = LINK_FB_YAW_READY | LINK_FB_PITCH1_READY | LINK_FB_PITCH2_READY |
+                          LINK_FB_IMU_VALID | LINK_FB_COMPENSATING;
 
     /* ---- 帧头、flags 与保留字节检查 ---- */
     if (!d || !out || size != LINK_PROTO_SIZE || d[0] != LINK_PROTO_VERSION ||
-        (d[1] & (uint8_t)~valid_flags) || d[2] > 2 || get32(d + 28) != 0)
+        (d[1] & (uint8_t)~valid) || d[2] > 2 || get32(d + 28) != 0)
         return false;
 
     /* ---- 逐字段解析 ---- */

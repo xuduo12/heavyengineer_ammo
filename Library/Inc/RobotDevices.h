@@ -2,14 +2,14 @@
   * @file    RobotDevices.h
   * @brief   整车设备接线约定（与具体外设"接在哪"有关的信息）
   *
-  * 注意：CAN 总线编号（ROBOT_CAN1_BUS / ROBOT_CAN2_BUS）已经统一由
+  * 注意：CAN 总线编号（1 / 2）已经统一由
   *       Link/Inc/LinkConfig.h 唯一定义，本文件不再重复定义，
   *       以免将来只改一处导致两处不一致。
   */
 #ifndef ROBOT_DEVICES_H
 #define ROBOT_DEVICES_H
 
-#include "LinkConfig.h" /* 提供 ROBOT_CAN1_BUS / ROBOT_CAN2_BUS */
+#include "LinkConfig.h" /* 提供 1 / 2 */
 
 /* 电机反馈超时：超过这么久没收到反馈就认为该电机失联。 */
 #define ROBOT_MOTOR_TIMEOUT_MS 100U

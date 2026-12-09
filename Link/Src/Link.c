@@ -102,8 +102,8 @@ bool Link_Link_State(uint32_t now, link_state_t *out)
     s.output_enabled = (ROBOT_MOTOR_OUTPUT_ENABLED != 0);
 
     /* ---- 心跳：两块对端板子各自是否在线 ---- */
-    s.chassis_peer = LinkChannel_PeerOnline(LINK_NODE_CHASSIS, now, &s.chassis_hb_age_ms);
-    s.arm_peer = LinkChannel_PeerOnline(LINK_NODE_ARM, now, NULL);
+    s.chassis_peer = LinkChannel_PeerOnline(1, now, &s.chassis_hb_age_ms);
+    s.arm_peer = LinkChannel_PeerOnline(3, now, NULL);
 
     /* ---- 操控量：与 App 层看到的是同一份，保证诊断与实际行为一致 ---- */
     link_input_t in = {0};
@@ -123,7 +123,7 @@ bool Link_Link_State(uint32_t now, link_state_t *out)
     return s.initialized && (s.chassis_peer || s.arm_peer);
 }
 
-bool Link_Stats(link_topic_t topic, c2c_stats_t *out)
+bool Link_Stats(link_channel_t channel, c2c_stats_t *out)
 {
-    return LinkChannel_GetStats(topic, out);
+    return LinkChannel_GetStats(channel, out);
 }
