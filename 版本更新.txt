@@ -4,22 +4,31 @@ V1.1-25.08.18   更新uart通信部分：修改后同时支持串口收发。重
 V1.2-25.08.20   修复达妙电机中发送和接受数据不统一的问题，现收发pos都是+-180范围。注：现版本中DM电机及INS任务范围均为+-180。
                 remote_control.c中调用Gimbal.h，在Gimbal.h中添加Pitch、Yaw轴电机最大限位。如无最大限位，则注释该#define。
 
-V1.3-26.12.10   双板通信重构：把原来并存的 8 份实现（c2c / CAN_receive / link_can / link_c2c /
-                GimbalLink / GimbalLinkProtocol / RobotC2C / link_bridge）合并成唯一一份 Link/ 层，
-                分 6 层：LinkCan(驱动) -> LinkTransport(分片/CRC) -> LinkChannel(通道表)
-                -> LinkProtocol(32字节报文) -> LinkGimbal(联锁业务) -> Link(对外门面)。
+V1.3-26.12.10   双板通信整理：原来板间通信散在 8 个文件里（c2c / link_can / link_c2c /
+                GimbalLink / GimbalLinkProtocol / RobotC2C / RobotC2CConfig / link_bridge），
+                现合并成唯一一份 Link/ 层：
+
+                  LinkCan         CAN 发送（带白名单）
+                  LinkTransport   分片 / 组包 / CRC16 / 收发队列
+                  LinkChannel     通道表 + 心跳
+                  LinkProtocol    32 字节操控帧 / 反馈帧编解码
+                  LinkGimbal      时效、联锁、鼠标差分、自动采集反馈
+                  Link            对外门面（Link_Init / Link_Service / Link_Update / Link_Input_*）
+
                 线路格式与旧实现完全一致（已逐函数比对机器码），不必两端同时升级。
 
-                · CAN 接收中断全工程只剩一个入口：Link/Src/LinkIsr.c
-                  板间帧(0x500~0x5FF)由 Link 层消费，其余交给 App/Src/CAN_motor.c 的钩子；
-                  钩子改为按"总线 + ID"分发，避免 CAN1/CAN2 同号设备互相覆盖。
-                · 删除 Bsp/ 层（bsp_can 与 c2c.c 重复定义 can_send_data / can_filter_init，
-                  一直靠"不参与编译"来避免冲突）；删除无人调用的 App/Src/Status.c / Status.h。
-                · 修正 Ammo_Task 注释（实际 2ms/500Hz，原注释写 250Hz）。
-                · 修正 Data_Task 与生成版 freertos.c 的参数不一致（void const* argument）。
-                · 全工程源文件统一为 UTF-8（原 Data.c / motor.c / motor.h / VT13_rc_ctrl.c /
-                  dm_imu.h 为 GBK），并补齐关键注释。
-                · 编译告警从 13 条清零。
+                · 只改"调用板间通信"的那几句，其余文件未动：
+                    Library/Src/CAN_receive.c  2 行（include + Link_RxIsr 调用）
+                    App/Src/Data.c             4 处（Init/Service/Update 改名）
+                    Core/Src/main.c            include + Link_Init()
+                    Makefile                   源文件列表与 include 路径
+                · CAN_receive.c 的电机反馈分发逻辑保持原样，中断函数仍定义在那里；
+                  Link 层只是在它里面被调用一次，不接管中断。
+                · c2c.c 只保留 data_g2c_* / data_c2g_* 四个全局量（Ammo/Data/Chassis 仍在引用），
+                  删除旧协议 0x100/0x101/0x110/0x111 的发送函数（原本无调用者）。
+                · LinkGimbal 自动从 data_motor / data_ins 采集反馈，
+                  所以 Gimbal_Task / Ammo_Task 不需要调用任何 Link 接口。
+                · 删除无人调用的 App/Src/Status.c / Status.h。
                 · 新增文档：docs/架构说明.md、docs/双板通信协议.md。
 
 [2026-11-06 09:26:08] 启用自动同步
