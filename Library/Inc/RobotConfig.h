@@ -1,21 +1,43 @@
+/**
+  * @file    RobotConfig.h
+  * @brief   机器人级别的总开关与周期常量
+  *
+  * 注意与 Link/Inc/LinkConfig.h 的分工：
+  *   本文件   —— 与"机器人整体"有关的开关（是否允许驱动电机、各任务周期）
+  *   LinkConfig.h —— 与"板间通信"有关的开关（总线、节点号、ID、超时）
+  */
 #ifndef ROBOT_CONFIG_H
 #define ROBOT_CONFIG_H
+
+/* ==========================================================================
+ * CAN 接口启用开关
+ * ========================================================================== */
 #ifndef ROBOT_ENABLE_CAN1
 #define ROBOT_ENABLE_CAN1 1
 #endif
 #ifndef ROBOT_ENABLE_CAN2
 #define ROBOT_ENABLE_CAN2 1
 #endif
-/* 电机输出总保护。设为0时bsp_can会拦下所有电机CAN帧（含DM使能/控制、
- * 摩擦轮与拨盘电流），此时Pitch与Ammo任务仍运行、仍更新可观测变量，
- * 但不会驱动任何电机。上台前请先用0确认反馈与通信，再改为1。 */
+
+/* ==========================================================================
+ * 电机输出总保护
+ * --------------------------------------------------------------------------
+ * 设为 0 时：
+ *   - Ammo_Task / Gimbal_Task 仍然运行，仍然更新所有可观测变量
+ *     （调试器里能正常看到转速、角度、掉速峰值、发弹计数）；
+ *   - 但同时会把本板反馈帧的 fault 位置 1，让对端明确知道"云台没有出力"；
+ *   - 板间通信的发送白名单也只放行通道表里登记过的 ID。
+ *
+ * 上台前建议先用 0 确认一遍反馈与通信，再改为 1。
+ * ========================================================================== */
 #define ROBOT_MOTOR_OUTPUT_ENABLED 0
-/* 通信验证时可开回显，默认不自动回复测试消息。 */
-#ifndef ROBOT_C2C_TEST_ECHO_ENABLED
-#define ROBOT_C2C_TEST_ECHO_ENABLED 0
-#endif
-#define ROBOT_DATA_PERIOD_MS 1U
-#define ROBOT_CONTROL_PERIOD_MS 10U
-#define ROBOT_STATUS_PERIOD_MS 100U
-#define ROBOT_TASK_STACK_WORDS 512U
+
+/* ==========================================================================
+ * 任务周期
+ * ========================================================================== */
+#define ROBOT_DATA_PERIOD_MS   1U   /* Data_Task 的 1ms 基准（内部再分频到 5ms） */
+#define ROBOT_CONTROL_PERIOD_MS 10U /* 控制周期参考值 */
+#define ROBOT_STATUS_PERIOD_MS 100U /* 状态上报周期参考值 */
+#define ROBOT_TASK_STACK_WORDS 512U /* 任务栈默认字数 */
+
 #endif
