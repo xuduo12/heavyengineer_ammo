@@ -230,14 +230,15 @@ void LinkGimbal_Update(uint32_t now)
     }
 
     /* ================= [6] 差分：累计量 -> 本周期增量 ================= */
+    /* 说明：invalid_messages / tx_rejected 是累计计数，先置 0，
+     *       等发布前在临界区里基于最新的 link_input 重新累加（见步骤 [8]）。 */
     link_input_t next = {
         .command = cmd,
         .online = online,
         .motion_allowed = allowed,
         .received_ms = msg.received_ms,
-        /* 这两个计数是累加的，初始值要沿用上一轮，否则会被清零 */
-        .invalid_messages = link_input.invalid_messages,
-        .tx_rejected = link_input.tx_rejected,
+        .invalid_messages = 0,
+        .tx_rejected = 0,
     };
 
     if (new_message && !decoded)
@@ -282,9 +283,13 @@ void LinkGimbal_Update(uint32_t now)
     y = cmd.mouse_y_total;
     previous_keys = cmd.keys;
 
-    /* ---- 原子发布输入快照 ---- */
+    /* ---- 原子发布输入快照 ----
+     * 注意：tx_rejected 是累计计数，上面的副本 next 可能已经过期；
+     *       所以在临界区里基于"最新的" link_input 重新累加，避免丢计数。 */
     uint32_t mask = __get_PRIMASK();
     __disable_irq();
+    next.tx_rejected += link_input.tx_rejected;
+    next.invalid_messages += link_input.invalid_messages;
     link_input = next;
     __set_PRIMASK(mask);
 
