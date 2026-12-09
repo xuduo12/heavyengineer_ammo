@@ -98,16 +98,17 @@ void Link_Service(uint32_t now);
 void Link_Update(uint32_t now);
 
 /* ==========================================================================
- * 中断入口（供 Core/Src/can.c 的 IRQHandler 调用）
+ * 中断入口说明
+ * --------------------------------------------------------------------------
+ * 本模块**不对外暴露中断入口函数**。CAN 中断链路是：
+ *
+ *   CAN1_RX0_IRQHandler()  (Core/Src/stm32f4xx_it.c)
+ *     └ HAL_CAN_IRQHandler(&hcan1)   (HAL)
+ *         └ HAL_CAN_RxFifo0MsgPendingCallback(&hcan1)   <- Link/Src/LinkIsr.c 定义
+ *
+ * 也就是说 HAL 的弱回调被 Link 层直接接管了，Core 那边不需要任何改动，
+ * 也不存在第二个中断入口。分发逻辑见 LinkIsr.c。
  * ========================================================================== */
-
-/**
-  * @brief CAN FIFO0 接收中断的分发入口
-  * @param hcan 触发中断的 CAN 句柄
-  * @note  只允许在中断上下文调用；内部只做"取帧 + 入队"，不做解码。
-  *        板间帧（0x500~0x5FF）优先匹配，其余交给电机反馈钩子。
-  */
-void Link_OnCanFrameIsr(CAN_HandleTypeDef *hcan);
 
 /* ==========================================================================
  * 读取控制量
