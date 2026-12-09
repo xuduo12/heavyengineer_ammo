@@ -12,6 +12,7 @@
 #define LINK_TYPES_H
 
 #include <stdbool.h>
+#include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 

@@ -4,13 +4,12 @@
   *
   * 执行原则（对中断安全至关重要）：
   *   - 中断里只做"取帧 + 入队/转发"，绝不做组包、CRC、浮点解算或控制运算。
-  *   - 不开中断嵌套、不调用任何可能阻塞的 HAL 函数。
+  *   - 不调用任何可能阻塞的 HAL 函数。
   *   - HAL_GetTick 只取一次，向下传递，避免同一次中断里出现两个不同的时间戳。
   */
 #include "LinkIsr.h"
 
 #include "LinkChannel.h"
-#include "LinkTransport.h"
 
 extern CAN_HandleTypeDef hcan1;
 extern CAN_HandleTypeDef hcan2;

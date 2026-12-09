@@ -22,14 +22,14 @@
 #include "task.h"
 #include "main.h"
 #include "cmsis_os.h"
+/* Private includes ----------------------------------------------------------*/
+/* USER CODE BEGIN Includes */
+/* 各任务实现所在的应用层头文件（任务函数原型只在这里声明一次） */
+#include "Ammo.h"
 #include "Chassis.h"
 #include "Data.h"
 #include "Gimbal.h"
 #include "INS.h"
-#include "Ammo.h"
-/* Private includes ----------------------------------------------------------*/
-/* USER CODE BEGIN Includes */
-
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -54,7 +54,6 @@
 osThreadId INSTaskHandle;
 osThreadId ChassisTaskHandle;
 osThreadId DataTaskHandle;
-osThreadId StatusTaskHandle;
 osThreadId GimbalTaskHandle;
 osThreadId AmmoTaskHandle;
 
@@ -65,10 +64,8 @@ osThreadId AmmoTaskHandle;
 
 void INS_Task(void const * argument);
 void Chassis_Task(void const * argument);
-void Data_Task(void const * argument);
-void Status_Task(void const * argument);
-void Gimbal_Task(void const * argument);
-void Ammo_Task(void const * argument);
+/* Data_Task / Gimbal_Task / Ammo_Task 的原型在 App/Inc 下各自的头文件里声明，
+ * 这里不重复声明，避免出现"两份原型不一致却都能编译"的隐患。 */
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
@@ -131,6 +128,15 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
+  /* ======================== 本工程的任务配置 ========================
+   * 任务名          优先级            栈(字)  周期   职责
+   * INS_Task        BelowNormal        1024    5ms    VQF 姿态解算
+   * Chassis_Task    BelowNormal         512     —     底盘（本仓库未实现，空转）
+   * Data_Task       AboveNormal         256     5ms    裁判/遥控器解析 + Link_Service
+   * Gimbal_Task     AboveNormal         256     5ms    云台状态机 + Link_Update
+   * Ammo_Task       High                512     2ms    摩擦轮 + 拨盘 + 发弹检测
+   * （StatusTask 已在重构中移除：它当年是旧的发射状态机，现由 Ammo_Task 承担）
+   * ================================================================= */
   /* definition and creation of INSTask */
   osThreadDef(INSTask, INS_Task, osPriorityBelowNormal, 0, 1024);
   INSTaskHandle = osThreadCreate(osThread(INSTask), NULL);
@@ -142,10 +148,6 @@ void MX_FREERTOS_Init(void) {
   /* definition and creation of DataTask */
   osThreadDef(DataTask, Data_Task, osPriorityAboveNormal, 0, 256);
   DataTaskHandle = osThreadCreate(osThread(DataTask), NULL);
-
-  /* definition and creation of StatusTask */
-  osThreadDef(StatusTask, Status_Task, osPriorityAboveNormal, 0, 512);
-  StatusTaskHandle = osThreadCreate(osThread(StatusTask), NULL);
 
   /* definition and creation of GimbalTask */
   osThreadDef(GimbalTask, Gimbal_Task, osPriorityAboveNormal, 0, 256);
@@ -213,24 +215,6 @@ __weak void Data_Task(void const * argument)
     osDelay(10);
   }
   /* USER CODE END Data_Task */
-}
-
-/* USER CODE BEGIN Header_Status_Task */
-/**
-* @brief Function implementing the StatusTask thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_Status_Task */
-__weak void Status_Task(void const * argument)
-{
-  /* USER CODE BEGIN Status_Task */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(10);
-  }
-  /* USER CODE END Status_Task */
 }
 
 /* USER CODE BEGIN Header_Gimbal_Task */
