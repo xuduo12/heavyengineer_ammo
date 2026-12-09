@@ -42,9 +42,9 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     if (LinkChannel_OnCanFrame(bus, id, rx_data, size, now))
         return;
 
-    /* ---- 2. 其余帧交给电机反馈钩子：钩子内部按 ID 自行判断是否认识 ---- */
+    /* ---- 2. 其余帧交给电机反馈钩子：钩子内部按"总线 + ID"自行判断 ---- */
     if (motor_handler)
-        (void)motor_handler(id, rx_data, size);
+        (void)motor_handler(bus, id, rx_data, size);
 
     /* 3. 不认识的 ID：静默丢弃 */
 }

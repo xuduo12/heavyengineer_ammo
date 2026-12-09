@@ -27,10 +27,11 @@
 #include "usart.h"
 #include "gpio.h"
 #include "remote_control.h"
-#include "CAN_receive.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "CAN_motor.h"
+#include "Link.h"
+#include "LinkCan.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -105,8 +106,17 @@ int main(void)
   MX_USART1_UART_Init();
   MX_TIM5_Init();
   /* USER CODE BEGIN 2 */
+  /* ---- 启动顺序不能随意调整 ----
+   * 1. remote_control_init : 打开遥控器接收 DMA
+   * 2. link_can_filter_init: 启动 CAN1/CAN2，打开 FIFO0 中断（全接收）
+   * 3. CanMotor_Init       : 把电机反馈钩子交给 Link 层的中断分发器
+   * 4. Link_Init           : 登记板间通信通道表（必须在 CAN 启动之后）
+   *
+   * 板间收发真正开始运转是在 Data_Task 里周期调用 Link_Service() 之后。 */
   remote_control_init();
-	can_filter_init();
+  link_can_filter_init();
+  CanMotor_Init();
+  Link_Init();
   /* USER CODE END 2 */
   
   /* Call init function for freertos objects (in freertos.c) */
