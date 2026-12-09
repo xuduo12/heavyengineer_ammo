@@ -47,13 +47,10 @@
 #endif
 
 /* 两颗 CAN 是否启用。关闭后 Link_Init 不会为该总线登记任何通道，
- * 上报也直接判定为故障，避免在没接线时误发帧。 */
-#ifndef ROBOT_ENABLE_CAN1
-#define ROBOT_ENABLE_CAN1 1
-#endif
-#ifndef ROBOT_ENABLE_CAN2
-#define ROBOT_ENABLE_CAN2 1
-#endif
+ * 上报也直接判定为故障，避免在没接线时误发帧。
+ * 注意：这两个开关的**唯一定义处**在 Library/Inc/RobotConfig.h，
+ *       因为它们是"整车级"的硬件开关，不属于通信协议本身。 */
+#include "RobotConfig.h"
 
 /* ==========================================================================
  * 2. 节点身份
