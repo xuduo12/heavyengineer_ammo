@@ -21,8 +21,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define LINK_PROTO_VERSION 1 /**< 协议版本，不匹配直接判定非法 */
-#define LINK_PROTO_SIZE 32    /**< 每帧净载荷字节数，命令与反馈相同 */
+#include "LinkConfig.h" /* LINK_PROTO_VERSION / LINK_PROTO_SIZE 在这里统一定义 */
 
 /* ==========================================================================
  * 命令帧的标志位（命令帧 byte 1）
