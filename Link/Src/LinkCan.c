@@ -1,6 +1,15 @@
 /**
   * @file    LinkCan.c
-  * @brief   板间通信 CAN 底层：白名单发送 + 总线启动与滤波器配置
+  * @brief   板间通信的 CAN 发送（带白名单）
+  *
+  * 只负责"把 8 字节放到 CAN 硬件上"。
+  * 总线启动与滤波器配置**不在这里**——那仍然由 Library/Src/CAN_receive.c 的
+  * can_filter_init() 负责，保持原样。
+  *
+  * 与电机发送函数 canx_send_data 的区别：
+  *   - 本函数带白名单（LinkChannel_TxAllowed），只允许发通道表里登记的 ID，
+  *     保证板间层绝不会把电机控制帧误发到总线上；
+  *   - 返回真实状态（HAL_OK / HAL_BUSY / HAL_ERROR），供传输层决定重试。
   */
 #include "LinkCan.h"
 
@@ -40,46 +49,15 @@ uint8_t LinkCan_Send(uint8_t bus, uint16_t id, const uint8_t data[8])
     tx_header.DLC = 8U;
 
     /* 这里不需要关中断：CAN 接收中断只做接收（入队），从不在中断里发送；
-     * 唯一的发送者是任务上下文里的 C2C_Service，天然串行。
-     * HAL_CAN_AddTxMessage 内部自己会挑空闲邮箱，不需要外部再保证原子性。 */
+     * 唯一的发送者是任务上下文里的 C2C_Service，天然串行。 */
     uint32_t mailbox;
     HAL_StatusTypeDef result;
     if (HAL_CAN_GetState(hcan) != HAL_CAN_STATE_LISTENING || __HAL_CAN_GET_FLAG(hcan, CAN_FLAG_BOF))
-        result = HAL_ERROR;                                    /* 总线没起来或已 Bus-Off */
+        result = HAL_ERROR; /* 总线没起来或已 Bus-Off */
     else if (HAL_CAN_GetTxMailboxesFreeLevel(hcan) == 0U)
-        result = HAL_BUSY;                                     /* 三个邮箱都满 */
+        result = HAL_BUSY; /* 三个邮箱都满，下一周期重试 */
     else
         result = HAL_CAN_AddTxMessage(hcan, &tx_header, (uint8_t *)data, &mailbox);
 
     return (uint8_t)result;
-}
-
-void link_can_filter_init(void)
-{
-    CAN_FilterTypeDef filter = {0};
-
-    /* 全接收：ID 与掩码全 0，任意标准帧都进 FIFO0。
-     * 好处是板间帧 + 电机反馈帧共用同一个中断入口，只有一个分发点；
-     * 代价是软件里需要按 ID 自行判断归属（见 LinkIsr.c）。 */
-    filter.FilterActivation     = ENABLE;
-    filter.FilterMode           = CAN_FILTERMODE_IDMASK;
-    filter.FilterScale          = CAN_FILTERSCALE_32BIT;
-    filter.FilterIdHigh         = 0x0000;
-    filter.FilterIdLow          = 0x0000;
-    filter.FilterMaskIdHigh     = 0x0000;
-    filter.FilterMaskIdLow      = 0x0000;
-    filter.FilterFIFOAssignment = CAN_RX_FIFO0;
-
-    /* ---- CAN1：使用滤波器组 0 ---- */
-    filter.FilterBank = 0;
-    HAL_CAN_ConfigFilter(&hcan1, &filter);
-    HAL_CAN_Start(&hcan1);
-    HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING);
-
-    /* ---- CAN2：CAN2 的滤波器组编号从 SlaveStartFilterBank 起算，用 14 ---- */
-    filter.SlaveStartFilterBank = 14;
-    filter.FilterBank = 14;
-    HAL_CAN_ConfigFilter(&hcan2, &filter);
-    HAL_CAN_Start(&hcan2);
-    HAL_CAN_ActivateNotification(&hcan2, CAN_IT_RX_FIFO0_MSG_PENDING);
 }
