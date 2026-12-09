@@ -79,8 +79,14 @@ static float getfloat(const uint8_t *p)
     return x;
 }
 
-/** @brief 判断一个 float 是否可以用在控制回路上（排除 NaN/Inf）。 */
-static bool finite_f(float x)
+/**
+  * @brief 判断一个 float 是否可以用在控制回路上（排除 NaN/Inf）
+  * @note  必须写成 static inline：这样 GCC 会把它内联成单条
+  *        "vabs + vcmp #FLT_MAX"，而不是为每个浮点字段做一次函数调用。
+  *        语义等价于 isfinite()，但生成的代码路径对浮点控制回路更友好
+  *        （vcmp 对 NaN 一律置无序标志，bhi 不会跳，因此 NaN/Inf 都被拒绝）。
+  */
+static inline bool finite_f(float x)
 {
     return isfinite(x) ? true : false;
 }
