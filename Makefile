@@ -173,6 +173,7 @@ AS_INCLUDES =
 # C includes
 C_INCLUDES =  \
 -ICore/Inc \
+-IBsp/Inc \
 -ILink/Inc \
 -IApp/Inc \
 -ILibrary/Inc \
