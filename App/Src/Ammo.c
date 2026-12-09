@@ -37,7 +37,7 @@
 #define TRIGGER_PID_MAX_OUT   8000.0f  /* 输出限幅 */
 #define TRIGGER_PID_MAX_IOUT  2000.0f     /* 积分限幅(0 = 无积分限幅) */
 
-#define TRIGGER_SHOOT_RPM     (-2000)  /* 正常拨弹转速(rpm, 负 = 拨弹方向) */
+#define TRIGGER_SHOOT_RPM     (-1500)  /* 正常拨弹转速(rpm, 负 = 拨弹方向) */
 #define TRIGGER_BACK_RPM      (600)    /* 退弹倒转转速(rpm) */
 
 /* 拍数阈值: 注意拍长 = AMMO_PERIOD_MS(2ms), 不是原 Status.c 的 10ms
