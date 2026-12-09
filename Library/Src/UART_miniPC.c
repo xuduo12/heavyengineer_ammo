@@ -146,7 +146,6 @@ void uart_miniPC_send_data(void)
 
 void USART1_IRQHandler(void)
 {
-    static volatile uint8_t res;
     HAL_UART_IRQHandler(&huart1);
     if (USART1->SR & UART_FLAG_IDLE)
     {

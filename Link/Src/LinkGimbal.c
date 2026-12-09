@@ -127,7 +127,7 @@ bool LinkGimbal_GetInput(link_input_t *out)
 static void publish_feedback(uint8_t view, uint32_t now)
 {
     /* ---- 取反馈快照 ----
-     * 注意：这是"本板实测快照"(link_feedback_snapshot_t)，
+     * 注意：snap 是"本板实测快照"(link_feedback_snapshot_t)，
      *       不是"从对端解出的控制量"(link_input_t)，两者字段不同、用途不同。 */
     uint32_t mask = __get_PRIMASK();
     __disable_irq();
@@ -144,17 +144,30 @@ static void publish_feedback(uint8_t view, uint32_t now)
     }
     snap.view = view;
 
+    /* ---- 快照 -> 线上格式（逐个字段搬运，两侧字段名故意不同以免混淆） ---- */
+    link_feedback_t frame = {
+        .flags = snap.flags,
+        .view = snap.view,
+        .fault = snap.fault,
+        .yaw_deg = snap.yaw_deg,
+        .yaw_speed_rad_s = snap.yaw_speed_rad_s,
+        .pitch1_deg = snap.pitch1_deg,
+        .pitch2_deg = snap.pitch2_deg,
+        .yaw_stick_rate_deg_s = snap.yaw_stick_rate_deg_s,
+        .yaw_mouse_rate_deg_s = snap.yaw_mouse_rate_deg_s,
+    };
+
     /* ---- 编码，再用对端的解码规则自检一遍 ---- */
     uint8_t packet[LINK_PROTO_SIZE];
     link_feedback_t checked;
-    Link_EncodeFeedback(packet, &snap);
+    Link_EncodeFeedback(packet, &frame);
     if (!Link_DecodeFeedback(packet, sizeof(packet), &checked))
     {
-        /* 本板数据本身就不合法（例如某个浮点变成了 NaN）：发送纯故障帧 */
-        memset(&snap, 0, sizeof(snap));
-        snap.fault = 2;
-        snap.view = view;
-        Link_EncodeFeedback(packet, &snap);
+        /* 本板数据本身就不合法（例如某个浮点变成了 NaN）：改发纯故障帧 */
+        memset(&frame, 0, sizeof(frame));
+        frame.fault = 2;
+        frame.view = view;
+        Link_EncodeFeedback(packet, &frame);
     }
 
     if (!LinkChannel_Publish(LINK_TOPIC_GIMBAL_STATUS, packet, sizeof(packet)))
