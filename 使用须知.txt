@@ -1,4 +1,20 @@
 1.使用前请确保环境配置正确。若环境无误，该工程打开后直接使用make all指令可正常编译。
-2.本工程CAN接收中断函数中关于CAN1和CAN2相关信息均已删除，使用前请重新添加。该函数在CAN_receive.c中可以找到。禁止出现冗余ID。
-3.关于data_motor_t结构体，该结构体为整车电机反馈值结构体。使用时确保根据整车电机型号及位置进行修改。禁止出现冗余电机ID。
-4.本工程App中有关Ammo、Gimbal、Chassis部分均已清除，请使用者根据需求重新编写。
+
+2.CAN 接收中断的唯一入口在 Link/Src/LinkIsr.c（HAL_CAN_RxFifo0MsgPendingCallback）。
+  板间通信帧（0x500~0x5FF）由 Link 层自己消费；其余电机反馈帧交给
+  App/Src/CAN_motor.c 里的 CanMotor_OnFrame 按"总线 + ID"分发。
+  新增电机只改 CAN_motor.c，不要另写中断函数（否则会重复定义），也禁止出现冗余 ID。
+
+3.关于 data_motor_t 结构体，该结构体为整车电机反馈值结构体。使用时确保根据整车电机型号及位置进行修改。
+  禁止出现冗余电机 ID。特别注意：Pit_motor_measure[2] 实际是 Yaw 电机(0x13) 的反馈，
+  这是历史命名遗留，详见 Library/Inc/motor.h 与 App/Src/Gimbal.c 头部注释。
+
+4.本工程 App 中 Ammo、Gimbal、Chassis 均已实现（Chassis 本板为空任务）。
+  板间通信请统一使用 Link/Inc/Link.h 提供的接口，不要在 App 层再写任何
+  CAN 分片、CRC 或心跳代码。
+
+5.修改板间通信的接线/节点号/ID，只需改 Link/Inc/LinkConfig.h 一个文件。
+  详细说明见 docs/架构说明.md 与 docs/双板通信协议.md。
+
+6.ROBOT_MOTOR_OUTPUT_ENABLED（Library/Inc/RobotConfig.h）默认 0，即电机不出力。
+  上台前请先用 0 确认反馈与通信正常，再改为 1。
