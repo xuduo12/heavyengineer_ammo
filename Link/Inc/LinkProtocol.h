@@ -112,6 +112,25 @@ typedef struct
     float   yaw_mouse_rate_deg_s;/**< yaw 鼠标速率，deg/s */
 } link_feedback_t;
 
+/**
+  * @brief 实测反馈快照（供控制任务填写）
+  * @note  命名与 LinkProtocol 里的 link_feedback_t 区分开：
+  *        本结构描述"本板当前实测到了什么"，是输入；
+  *        link_feedback_t 描述"线上反馈帧的内容"，是输出格式。
+  */
+typedef struct
+{
+    uint8_t flags;                /**< LINK_FB_* 就绪位 */
+    uint8_t view;                 /**< 观察模式回显 */
+    uint8_t fault;                /**< 0 正常 / 1 链路或输出保护 / 2 数据非法 */
+    float   yaw_deg;              /**< yaw 累计角，度 */
+    float   yaw_speed_rad_s;      /**< yaw 角速度，rad/s */
+    float   pitch1_deg;           /**< 上俯仰位置，度 */
+    float   pitch2_deg;           /**< 下俯仰位置，度 */
+    float   yaw_stick_rate_deg_s; /**< yaw 摇杆速率，deg/s */
+    float   yaw_mouse_rate_deg_s; /**< yaw 鼠标速率，deg/s */
+} link_feedback_snapshot_t;
+
 /* ==========================================================================
  * 编解码接口
  * ========================================================================== */

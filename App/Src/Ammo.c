@@ -48,7 +48,6 @@
 #if USE_ADRC
 #include "ADRC.h"
 #endif
-
 /* ---- 拨盘(0x207, CAN2) ---- */
 #define TRIGGER_PID_KP        20.0f    /* 拨盘速度环 Kp */
 #define TRIGGER_PID_KI        0.5f     /* 拨盘速度环 Ki */
@@ -104,7 +103,9 @@ volatile float   motor_flt_lp_alpha = 0.0f;   /* 低通系数(由截止频率算
 
 /* ---- 速度环对象与参数 ---- */
 pid_type_def  ammo_vel_pid[AMMO_MOTOR_NUM];   /* 六路速度环 PID */
-ADRC_type_def ammo_vel_adrc[AMMO_MOTOR_NUM];  /* 六路速度环 ADRC */
+#if USE_ADRC
+ADRC_type_def ammo_vel_adrc[AMMO_MOTOR_NUM];  /* 六路速度环 ADRC（仅 USE_ADRC=1 时编译） */
+#endif
 
 fp32 ammo2up_PID[3]    = {1.7f, 0.007f, 0.2f};
 fp32 ammo2left_PID[3]  = {1.7f, 0.007f, 0.2f};
@@ -196,13 +197,16 @@ void Ammo_Task(void const * argument)
     PID_init(&ammo_vel_pid[4], PID_DELTA, ammo1left_PID,  AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT);
     PID_init(&ammo_vel_pid[5], PID_DELTA, ammo1right_PID, AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT);
 
-    /* ADRC 参数: w0, wc, b0, r, h, out_max */
+    /* ADRC 参数: w0, wc, b0, r, h, out_max
+     * 仅在 USE_ADRC=1 时编译；当前使用 PID，这里被条件编译掉，不占 Flash。 */
+#if USE_ADRC
     ADRC_Init(&ammo_vel_adrc[0], ADRC_VEL, 12.0f, 3.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[1], ADRC_VEL, 12.0f, 3.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[2], ADRC_VEL, 12.0f, 3.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[3], ADRC_VEL, 15.0f, 3.0f, 4.5f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[4], ADRC_VEL, 15.0f, 4.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[5], ADRC_VEL, 15.0f, 4.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
+#endif
 
     /* ---- 拨盘速度环初始化 ---- */
     PID_init(&trigger_pid, PID_DELTA, trigger_pid_param,
@@ -440,21 +444,32 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
 /* ==========================================================================
  * 辅助: 清控制器 / 发零电流
  * ========================================================================== */
+/**
+  * @brief 清空六路速度环的所有中间量并发零电流
+  * @note  停机、切挡、重新进入发射状态时调用，避免上一次的积分残留导致
+  *        起步瞬间猛冲。
+  */
 static void Ammo_ResetController(void)
 {
     for (uint8_t i = 0; i < AMMO_MOTOR_NUM; i++)
     {
+#if USE_ADRC
         ADRC_Reset(&ammo_vel_adrc[i]);
+#endif
         PID_clear(&ammo_vel_pid[i]);
         ammo_out[i] = 0;
     }
     Ammo_DropDetect_Reset();
 }
 
+/**
+  * @brief 给六路摩擦轮发零电流
+  * @note  0x200 控 0~3 号，0x1FF 控 4~5 号（同一组帧的槽位 0/1）。
+  */
 static void Ammo_SendZero(void)
 {
-    DJ_124_ctrl(&hcan1, 0x200, 0, 0, 0, 0); /* 0-3 */
-    DJ_124_ctrl(&hcan1, 0x1FF, 0, 0, 0, 0); /* 4-5 */
+    DJ_124_ctrl(&hcan1, 0x200, 0, 0, 0, 0); /* 摩擦轮 0~3 */
+    DJ_124_ctrl(&hcan1, 0x1FF, 0, 0, 0, 0); /* 摩擦轮 4~5 */
 }
 
 /* ==========================================================================

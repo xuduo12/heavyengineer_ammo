@@ -13,9 +13,11 @@
 #include "Link.h"
 
 #include "LinkCan.h"
+#include "LinkChannel.h"
 #include "LinkGimbal.h"
 #include "LinkIsr.h"
 #include "LinkTime.h"
+#include "RobotConfig.h"
 #include "main.h"
 
 #include <string.h>
@@ -112,7 +114,7 @@ bool Link_Link_State(uint32_t now, link_state_t *out)
     s.ammo_mode = in.ammo_mode;
     s.invalid_messages = in.invalid_messages;
     s.tx_rejected = in.tx_rejected;
-    s.rx_age_ms = in.received_ms ? LinkTime_AgeMs(now, in.received_ms) : UINT32_MAX;
+    s.rx_age_ms = in.last_rx_ms ? LinkTime_AgeMs(now, in.last_rx_ms) : UINT32_MAX;
 
     if (out)
         *out = s;

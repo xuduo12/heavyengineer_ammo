@@ -31,7 +31,6 @@
  * ========================================================================== */
 
 link_input_t link_input;
-bool link_peer_online;
 
 /** 最近一次由控制任务提交的实测快照（受关中断保护） */
 static link_feedback_snapshot_t actual;
@@ -103,7 +102,7 @@ bool LinkGimbal_GetInput(link_input_t *out)
      * 这里把"发送端积压 + 本板链路年龄"再加一遍，超过总超时就整体置为无效。 */
     out->online = out->online &&
                   (uint64_t)out->command.source_age_ms +
-                          LinkTime_AgeMs(HAL_GetTick(), out->received_ms) <
+                          LinkTime_AgeMs(HAL_GetTick(), out->last_rx_ms) <
                       LINK_CONTROL_TIMEOUT_MS;
     if (!out->online)
         clear_actions(out);
@@ -127,10 +126,12 @@ bool LinkGimbal_GetInput(link_input_t *out)
   */
 static void publish_feedback(uint8_t view, uint32_t now)
 {
-    /* ---- 取反馈快照 ---- */
+    /* ---- 取反馈快照 ----
+     * 注意：这是"本板实测快照"(link_feedback_snapshot_t)，
+     *       不是"从对端解出的控制量"(link_input_t)，两者字段不同、用途不同。 */
     uint32_t mask = __get_PRIMASK();
     __disable_irq();
-    link_feedback_snapshot_t fb = actual;
+    link_feedback_snapshot_t snap = actual;
     const uint32_t sample = actual_ms;
     const bool have = actual_seen;
     __set_PRIMASK(mask);
@@ -138,22 +139,22 @@ static void publish_feedback(uint8_t view, uint32_t now)
     /* ---- 过期或从未提交：标记故障，不冒充有效实测 ---- */
     if (!have || LinkTime_AgeMs(now, sample) > LINK_FEEDBACK_TIMEOUT_MS)
     {
-        memset(&fb, 0, sizeof(fb));
-        fb.fault = 1;
+        memset(&snap, 0, sizeof(snap));
+        snap.fault = 1;
     }
-    fb.view = view;
+    snap.view = view;
 
     /* ---- 编码，再用对端的解码规则自检一遍 ---- */
     uint8_t packet[LINK_PROTO_SIZE];
     link_feedback_t checked;
-    Link_EncodeFeedback(packet, &fb);
+    Link_EncodeFeedback(packet, &snap);
     if (!Link_DecodeFeedback(packet, sizeof(packet), &checked))
     {
         /* 本板数据本身就不合法（例如某个浮点变成了 NaN）：发送纯故障帧 */
-        memset(&fb, 0, sizeof(fb));
-        fb.fault = 2;
-        fb.view = view;
-        Link_EncodeFeedback(packet, &fb);
+        memset(&snap, 0, sizeof(snap));
+        snap.fault = 2;
+        snap.view = view;
+        Link_EncodeFeedback(packet, &snap);
     }
 
     if (!LinkChannel_Publish(LINK_TOPIC_GIMBAL_STATUS, packet, sizeof(packet)))
@@ -230,15 +231,13 @@ void LinkGimbal_Update(uint32_t now)
     }
 
     /* ================= [6] 差分：累计量 -> 本周期增量 ================= */
-    /* 说明：invalid_messages / tx_rejected 是累计计数，先置 0，
+    /* 说明：invalid_messages / tx_rejected 是累计计数，这里先置 0，
      *       等发布前在临界区里基于最新的 link_input 重新累加（见步骤 [8]）。 */
     link_input_t next = {
         .command = cmd,
         .online = online,
         .motion_allowed = allowed,
-        .received_ms = msg.received_ms,
-        .invalid_messages = 0,
-        .tx_rejected = 0,
+        .last_rx_ms = msg.received_ms,
     };
 
     if (new_message && !decoded)
@@ -295,7 +294,4 @@ void LinkGimbal_Update(uint32_t now)
 
     /* ================= [9] 发布本板实测反馈 ================= */
     publish_feedback(cmd.view, now);
-
-    /* ================= 额外：对端心跳状态（诊断用） ================= */
-    link_peer_online = LinkChannel_PeerOnline(LINK_NODE_CHASSIS, now, NULL);
 }

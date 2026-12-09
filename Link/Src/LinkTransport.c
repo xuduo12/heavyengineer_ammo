@@ -46,7 +46,7 @@ typedef struct
     uint8_t        assembly_size;            /**< 本组声明的净载荷长度 */
     uint16_t       assembly_sequence;        /**< 本组的消息序号 */
     uint32_t       assembly_ms;              /**< 本组首个分片的到达时刻 */
-    uint32_t       assembly_bitmap;          /**< 已收到分片位图，bit n = 第 n 片 */
+    uint32_t       bitmap;                   /**< 已收到分片位图，bit n = 第 n 片 */
     bool           assembling;               /**< 是否正在组包 */
 
     /* ---- 发送侧 ---- */
