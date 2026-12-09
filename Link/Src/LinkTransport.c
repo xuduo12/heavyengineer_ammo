@@ -30,6 +30,11 @@
 /* 分片模式下每帧携带的数据字节数：扣除 2 字节序号 + 1 字节分片号 + 1 字节长度 */
 #define FRAG_DATA_BYTES 4U
 
+/* 发片预算从 LinkConfig.h 来（LINK_TX_FRAMES_PER_SERVICE），本文件只做下限保护 */
+#if LINK_TX_FRAMES_PER_SERVICE < 1
+#error "LINK_TX_FRAMES_PER_SERVICE must be >= 1"
+#endif
+
 /* ==========================================================================
  * 1. 内部数据结构与全局状态
  * ========================================================================== */
@@ -246,36 +251,35 @@ static void accept(channel_t *c, const uint8_t *data, uint8_t size, uint16_t seq
         uint32_t age = LinkTime_AgeMs(now, c->snapshot.received_ms);
         uint16_t delta = (uint16_t)(seq - c->snapshot.sequence);
 
-        /* ---- 静默超过窗口：认为对端可能重启过，序号基线作废，直接接受 ---- */
+        /* ---- 静默超过窗口：认为对端可能重启过，序号基线作废、直接接受 ----
+         * 这是唯一允许"倒退序号"通过的情形；其余情况下倒退帧一律当乱序丢弃。 */
         if (age > LINK_RESYNC_MS)
-            goto take; /* 跳过下面的重复判定 */
-
-        /* ---- 完全相同的序号：重复帧 ---- */
-        if (delta == 0)
         {
+            /* 落到下面直接覆盖基线 */
+        }
+        else if (delta == 0)
+        {
+            /* ---- 完全相同的序号：重复帧 ---- */
             c->stats.rx_duplicates++;
             return;
         }
-
-        /* ---- 序号倒退但仍在超时内：多半是乱序的老帧，丢弃 ---- */
-        if (delta >= 0x8000 && age <= c->route.timeout_ms)
+        else if (delta >= 0x8000 && age <= c->route.timeout_ms)
         {
+            /* ---- 序号倒退但仍在超时内：多半是乱序的老帧 ---- */
             c->stats.rx_duplicates++;
             return;
         }
     }
 
-take:
-    {
-        uint32_t m = lock();
-        memcpy(c->snapshot.data, data, size);
-        c->snapshot.size = size;
-        c->snapshot.sequence = seq;
-        c->snapshot.received_ms = now;
-        c->snapshot.received = true;
-        c->stats.rx_messages++;
-        unlock(m);
-    }
+    /* 走到这里说明是一条可以接受的报文：整体覆盖基线 */
+    uint32_t m = lock();
+    memcpy(c->snapshot.data, data, size);
+    c->snapshot.size = size;
+    c->snapshot.sequence = seq;
+    c->snapshot.received_ms = now;
+    c->snapshot.received = true;
+    c->stats.rx_messages++;
+    unlock(m);
 }
 
 /**
@@ -497,18 +501,46 @@ void C2C_Service(uint32_t now)
         receive_item(&item);
     }
 
-    /* ---- 第二步：每个通道推进一次（发送通道推一片；接收通道查组包超时） ---- */
-    for (unsigned n = 0; n < channel_count; n++)
+    /* ---- 第二步：发送通道推片 ----
+     *
+     * 为什么不是"每个通道每轮只发一片"：一条 32 字节消息要 9 片，而 5ms 的服务
+     * 周期里，心跳(1 片) + 命令(9 片) + 反馈(9 片) 如果每轮各只推 1 片，就永远
+     * 追不上生产速度，消息会被拖过 100ms 的反馈有效期 / 150ms 的控制超时。
+     *
+     * 改成"总预算"：每轮最多推 LINK_TX_FRAMES_PER_SERVICE 片，按通道轮转发。
+     * 轮转起点 service_first 每轮递增，保证多条发送通道公平分享预算，
+     * 不会让先登记的心跳独占。片数太多时（邮箱满）transmit 会原地保留，
+     * 预算剩余部分自然浪费掉，不会忙等。
+     */
+    unsigned budget = LINK_TX_FRAMES_PER_SERVICE;
+    unsigned started_at = service_first;
+    do
     {
-        channel_t *c = &channels[(service_first + n) % channel_count];
-        if (c->route.tx)
-            transmit(c, now);
-        else if (c->assembling && LinkTime_AgeMs(now, c->assembly_ms) > LINK_GROUP_TIMEOUT_MS)
+        bool progressed = false;
+        for (unsigned n = 0; n < channel_count && budget > 0; n++)
         {
-            c->assembling = false;
-            c->stats.rx_expired++;
+            channel_t *c = &channels[(started_at + n) % channel_count];
+            if (c->route.tx)
+            {
+                unsigned before = c->stats.tx_frames;
+                transmit(c, now);
+                if (c->stats.tx_frames != before)
+                {
+                    budget--;       /* 只有真的发出去了才扣预算 */
+                    progressed = true;
+                }
+            }
+            else if (c->assembling && LinkTime_AgeMs(now, c->assembly_ms) > LINK_GROUP_TIMEOUT_MS)
+            {
+                c->assembling = false;
+                c->stats.rx_expired++;
+            }
         }
-    }
+        /* 一整轮下来所有发送通道都推不动（邮箱满/没数据）：别空转，直接结束 */
+        if (!progressed)
+            break;
+    } while (budget > 0);
+
     /* 轮转起点：让每条通道轮流第一个发片，避免固定优先级饿死后面的通道 */
     service_first = (service_first + 1) % channel_count;
 }

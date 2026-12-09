@@ -39,11 +39,9 @@ uint8_t LinkCan_Send(uint8_t bus, uint16_t id, const uint8_t data[8])
     tx_header.RTR = CAN_RTR_DATA;
     tx_header.DLC = 8U;
 
-    /* 关中断：CAN 中断与任务可能同时调用 HAL_CAN_AddTxMessage 抢发件箱，
-     * 这里把"查空闲 -> 选择邮箱 -> 写入"整段做成原子操作，避免并发选到同一个邮箱。 */
-    uint32_t mask = __get_PRIMASK();
-    __disable_irq();
-
+    /* 这里不需要关中断：CAN 接收中断只做接收（入队），从不在中断里发送；
+     * 唯一的发送者是任务上下文里的 C2C_Service，天然串行。
+     * HAL_CAN_AddTxMessage 内部自己会挑空闲邮箱，不需要外部再保证原子性。 */
     uint32_t mailbox;
     HAL_StatusTypeDef result;
     if (HAL_CAN_GetState(hcan) != HAL_CAN_STATE_LISTENING || __HAL_CAN_GET_FLAG(hcan, CAN_FLAG_BOF))
@@ -53,7 +51,6 @@ uint8_t LinkCan_Send(uint8_t bus, uint16_t id, const uint8_t data[8])
     else
         result = HAL_CAN_AddTxMessage(hcan, &tx_header, (uint8_t *)data, &mailbox);
 
-    __set_PRIMASK(mask);
     return (uint8_t)result;
 }
 

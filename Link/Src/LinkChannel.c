@@ -230,23 +230,21 @@ bool LinkChannel_GetStats(link_channel_t channel, c2c_stats_t *out)
     return usable(channel) && C2C_GetStats((unsigned)link_index[channel], out);
 }
 
+/**
+  * @brief 板间发送白名单：只放行"本板确实是发布方"的通道
+  * @note  这个检查与 ROBOT_MOTOR_OUTPUT_ENABLED 无关，任何情况下都生效。
+  *        它保证即使上层把电机控制帧的 ID 误传到 LinkCan_Send，也发不出去。
+  *        （旧实现曾在 ROBOT_MOTOR_OUTPUT_ENABLED=1 时直接放行——那正好是
+  *         电机真会动的场合，白名单反而失效，已修正。）
+  */
 bool LinkChannel_TxAllowed(uint8_t bus, uint16_t id)
 {
-#if ROBOT_MOTOR_OUTPUT_ENABLED
-    /* 电机总输出被允许时不再限制板间层发送。唯一的调用者是传输层，
-     * 而传输层只会发通道表里的 ID，所以这里放心放行。 */
-    (void)bus;
-    (void)id;
-    return true;
-#else
     if (!link_channel_status.initialized || link_channel_status.config_error)
         return false;
     for (unsigned i = 0; i < (unsigned)LINK_CH_COUNT; i++)
-        if (link_table[i].source == LINK_LOCAL_NODE && link_table[i].bus == bus &&
-            link_table[i].id == id)
+        if (link_is_tx[i] && link_table[i].bus == bus && link_table[i].id == id)
             return true;
     return false;
-#endif
 }
 
 bool LinkChannel_PeerOnline(uint8_t peer, uint32_t now, uint32_t *age_ms)
