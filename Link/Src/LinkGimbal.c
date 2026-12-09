@@ -19,10 +19,13 @@
   */
 #include "LinkGimbal.h"
 
+#include "INS.h"
 #include "LinkChannel.h"
 #include "LinkTime.h"
-#include "main.h"
+#include "RobotConfig.h"
 #include "cmsis_os.h"
+#include "main.h"
+#include "motor.h"
 
 #include <string.h>
 
@@ -32,10 +35,78 @@
 
 link_input_t link_input;
 
-/** 最近一次由控制任务提交的实测快照（受关中断保护） */
-static link_feedback_snapshot_t actual;
-static uint32_t actual_ms;
-static bool     actual_seen;
+/** 最近一次由任务手动提交的实测快照（可选，受关中断保护） */
+static link_feedback_snapshot_t manual_fb;
+static uint32_t manual_ms;
+static bool     manual_seen;
+
+/* ==========================================================================
+ * 1. 反馈组包（在本层自动采集，调用方无需参与）
+ * --------------------------------------------------------------------------
+ * 本层直接读 motor.h 的 data_motor 与 INS.h 的 data_ins 来组装反馈帧，
+ * 和重构前的 link_bridge.c / build_feedback() 行为保持一致。
+ * 这样 Gimbal_Task / Ammo_Task 一行都不用改。
+ * ========================================================================== */
+
+/** 全车电机反馈（motor.c 定义，CAN_receive.c 在中断里填充） */
+extern data_motor_t data_motor;
+/** 姿态解算结果（INS.c 维护） */
+extern data_ins_t data_ins;
+
+/** 电机弧度 -> 度 */
+#define LINK_RAD2DEG (180.0f / 3.14159265358979f)
+
+/** @brief IMU 是否已产出有效姿态：未初始化时四元数全 0。 */
+static bool imu_ready(void)
+{
+    float qn = data_ins.q[0] * data_ins.q[0] + data_ins.q[1] * data_ins.q[1] +
+               data_ins.q[2] * data_ins.q[2] + data_ins.q[3] * data_ins.q[3];
+    return qn > 0.5f;
+}
+
+/**
+  * @brief 采集本板实测状态，填进反馈帧
+  * @note  只上报"确实收到过反馈"的轴：没收到电机反馈时保持对应 READY 位为 0，
+  *        而不是填 0 冒充实测值。yaw 优先用 IMU 累计角，IMU 未收敛时退回编码器。
+  */
+static void sample_feedback(link_feedback_t *fb, bool online)
+{
+    /* 先整体清零，保证不会把上一轮的残留值发出去 */
+    memset(fb, 0, sizeof(*fb));
+
+    /* ---- 俯仰两路：0x11(上) / 0x12(下) ----
+     * 判断"是否收到过"用 id 或 p_int 非零：DM 电机反馈里这两个字段任何
+     * 一个非零都说明真的解过一帧。 */
+    if (data_motor.Pit_motor_measure[0].id != 0 || data_motor.Pit_motor_measure[0].p_int != 0)
+    {
+        fb->flags |= (uint8_t)LINK_FB_PITCH1_READY;
+        fb->pitch1_deg = data_motor.Pit_motor_measure[0].pos * LINK_RAD2DEG;
+    }
+    if (data_motor.Pit_motor_measure[1].id != 0 || data_motor.Pit_motor_measure[1].p_int != 0)
+    {
+        fb->flags |= (uint8_t)LINK_FB_PITCH2_READY;
+        fb->pitch2_deg = data_motor.Pit_motor_measure[1].pos * LINK_RAD2DEG;
+    }
+
+    /* ---- yaw：优先 IMU 累计角，其次电机编码器 ---- */
+    if (imu_ready())
+    {
+        fb->flags |= (uint8_t)LINK_FB_YAW_READY;
+        fb->flags |= (uint8_t)LINK_FB_IMU_VALID;
+        fb->yaw_deg = data_ins.yaw_total;
+        fb->yaw_speed_rad_s = data_ins.gyro_yaw;
+    }
+    else
+    {
+        /* IMU 未收敛：用编码器角度兜底（0x13 存在 Pit_motor_measure[2]，
+         * 这是历史命名，详见 Library/Inc/motor.h） */
+        fb->yaw_deg = data_motor.Pit_motor_measure[2].pos * LINK_RAD2DEG;
+    }
+
+    /* ---- 链路不通或输出被全局保护关闭，都算故障 ---- */
+    if (!online || !ROBOT_MOTOR_OUTPUT_ENABLED)
+        fb->fault = LINK_FAULT_LINK;
+}
 
 /* ==========================================================================
  * 内部工具
@@ -66,7 +137,11 @@ static void clear_actions(link_input_t *in)
 }
 
 /* ==========================================================================
- * 1. 反馈提交
+ * 2. 手动反馈提交（可选）
+ * --------------------------------------------------------------------------
+ * 默认情况下本层会自己从 data_motor / data_ins 采集反馈，调用方不需要做任何事。
+ * 如果某个任务想覆盖采集结果（例如由 Ammo 提供"补偿中"标志），
+ * 可以调用 Link_SetFeedback() 手动提交一份。
  * ========================================================================== */
 
 void Link_SetFeedback(const link_feedback_snapshot_t *feedback, uint32_t sample_ms)
@@ -76,9 +151,9 @@ void Link_SetFeedback(const link_feedback_snapshot_t *feedback, uint32_t sample_
 
     uint32_t mask = __get_PRIMASK();
     __disable_irq();
-    actual = *feedback;
-    actual_ms = sample_ms;
-    actual_seen = true;
+    manual_fb = *feedback;
+    manual_ms = sample_ms;
+    manual_seen = true;
     __set_PRIMASK(mask);
 }
 
@@ -115,47 +190,51 @@ bool LinkGimbal_GetInput(link_input_t *out)
  * ========================================================================== */
 
 /**
-  * @brief 把实测快照整理成线上反馈帧并发布
+  * @brief 采集（或采用手动提交的）实测，打包成反馈帧并发布
   * @param view 本周期命令里回显的观察模式
   * @param now  HAL_GetTick()
-  * @note  三种情况会把 fault 置位后照样发送（而不是干脆不发）：
-  *          - 从未提交过反馈 / 反馈已过期 -> fault=1，flags 清空
-  *          - 编码后再解码校验不过（例如出现 NaN） -> fault=2 重编一遍
-  *        这样对端总能收到一帧"我知道自己状态不对"的明确信息，
-  *        而不是因为收不到帧去等待超时。
+  * @note  数据来源优先级：
+  *          1. 任务手动调用过 Link_SetFeedback() 且未过期 -> 用它的；
+  *          2. 否则本层自己从 data_motor / data_ins 采集（默认路径）。
+  *        这样 Gimbal_Task / Ammo_Task 不调用任何 Link 接口也能正常反馈。
+  *
+  *        两种异常会把 fault 置位后照样发送（而不是干脆不发）：
+  *          - 链路不通 / 输出被全局关闭 -> LINK_FAULT_LINK
+  *          - 编码后自检不过（例如出现 NaN） -> LINK_FAULT_DATA
+  *        对端总能收到一帧"我知道自己状态不对"的明确信息，
+  *        而不是因为收不到帧去傻等超时。
   */
 static void publish_feedback(uint8_t view, uint32_t now)
 {
-    /* ---- 取反馈快照 ----
-     * 注意：snap 是"本板实测快照"(link_feedback_snapshot_t)，
-     *       不是"从对端解出的控制量"(link_input_t)，两者字段不同、用途不同。 */
+    link_feedback_t frame = {0};
+
+    /* ---- 1. 手动提交的快照优先（如果提供且未过期） ---- */
     uint32_t mask = __get_PRIMASK();
     __disable_irq();
-    link_feedback_snapshot_t snap = actual;
-    const uint32_t sample = actual_ms;
-    const bool have = actual_seen;
+    link_feedback_snapshot_t manual = manual_fb;
+    const uint32_t manual_at = manual_ms;
+    const bool have_manual = manual_seen;
     __set_PRIMASK(mask);
 
-    /* ---- 过期或从未提交：标记故障，不冒充有效实测 ---- */
-    if (!have || LinkTime_AgeMs(now, sample) > LINK_FEEDBACK_TIMEOUT_MS)
+    if (have_manual && LinkTime_AgeMs(now, manual_at) <= LINK_FEEDBACK_TIMEOUT_MS)
     {
-        memset(&snap, 0, sizeof(snap));
-        snap.fault = 1;
+        frame.flags = manual.flags;
+        frame.view = manual.view;
+        frame.fault = manual.fault;
+        frame.yaw_deg = manual.yaw_deg;
+        frame.yaw_speed_rad_s = manual.yaw_speed_rad_s;
+        frame.pitch1_deg = manual.pitch1_deg;
+        frame.pitch2_deg = manual.pitch2_deg;
+        frame.yaw_stick_rate_deg_s = manual.yaw_stick_rate_deg_s;
+        frame.yaw_mouse_rate_deg_s = manual.yaw_mouse_rate_deg_s;
     }
-    snap.view = view;
+    else
+    {
+        /* ---- 2. 默认路径：自己采集 ---- */
+        sample_feedback(&frame, link_input.online);
+    }
 
-    /* ---- 快照 -> 线上格式（逐个字段搬运，两侧字段名故意不同以免混淆） ---- */
-    link_feedback_t frame = {
-        .flags = snap.flags,
-        .view = snap.view,
-        .fault = snap.fault,
-        .yaw_deg = snap.yaw_deg,
-        .yaw_speed_rad_s = snap.yaw_speed_rad_s,
-        .pitch1_deg = snap.pitch1_deg,
-        .pitch2_deg = snap.pitch2_deg,
-        .yaw_stick_rate_deg_s = snap.yaw_stick_rate_deg_s,
-        .yaw_mouse_rate_deg_s = snap.yaw_mouse_rate_deg_s,
-    };
+    frame.view = view;
 
     /* ---- 编码，再用对端的解码规则自检一遍 ---- */
     uint8_t packet[LINK_PROTO_SIZE];
@@ -165,7 +244,7 @@ static void publish_feedback(uint8_t view, uint32_t now)
     {
         /* 本板数据本身就不合法（例如某个浮点变成了 NaN）：改发纯故障帧 */
         memset(&frame, 0, sizeof(frame));
-        frame.fault = 2;
+        frame.fault = LINK_FAULT_DATA;
         frame.view = view;
         Link_EncodeFeedback(packet, &frame);
     }

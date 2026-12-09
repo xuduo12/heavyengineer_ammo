@@ -8,7 +8,7 @@
 #include "usart.h"
 #include <stdarg.h>
 #include <stdio.h>
-#include "link_bridge.h"
+#include "Link.h"
 #include "ammo.h"
 #include "ADRC.h"
 #include "referee.h"
@@ -18,7 +18,7 @@ extern data_g2c_chassis_t data_g2c_chassis;
 extern data_c2g_chassis_t data_c2g_chassis;
 extern data_ins_t data_ins;
 extern VT13_data_rc_t VT13_data_rc;
-link_ctrl_t link_ctrl;
+
 extern float ammo_speed_lpf[6];   /* Ammo.c 閲屾粦鍔ㄥ钩鍧囨护娉㈠悗鐨勮浆閫? */
 /* Ammo.c 閲屾墦寮规帀閫熻褰曪紙姣忓彂鏇存柊涓?娆★級 */
 extern float    ammo_dip_peak[6];
@@ -40,7 +40,7 @@ extern CAN_HandleTypeDef hcan2;
 void Data_Task(void const * argument)
 {
     referee_Init();
-    LinkBridge_Init();
+    Link_Init();
     data_rc.RC_ctrl = get_remote_control_point();
     VT13_data_rc.VT13_ctrl = &VT13_rc_ctrl;
 
@@ -62,9 +62,9 @@ void Data_Task(void const * argument)
 
         /* 板间通信收发维护: 推进分片重组、发心跳(0x501)、驱动发送队列。
          * 必须每周期调用, 否则底盘收不到云台心跳, 0x511 也发不出去。 */
-        LinkBridge_Service(HAL_GetTick());
+        Link_Service(HAL_GetTick());
         /* 收 0x510 命令 + 发 0x511 反馈(内部已调用 build_feedback) */
-        LinkBridge_Update(HAL_GetTick());
+        Link_Update(HAL_GetTick());
 
         osDelay(1);   /* 1ms 基准, 由 tick_div 分频到 5ms */
     }

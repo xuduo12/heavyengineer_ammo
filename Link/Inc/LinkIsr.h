@@ -1,48 +1,32 @@
+/**
+  * @file    LinkIsr.h
+  * @brief   板间通信的 CAN 接收入口
+  *
+  * 本模块**不接管** CAN 接收中断。中断函数仍然是
+  * Library/Src/CAN_receive.c 里的 HAL_CAN_RxFifo0MsgPendingCallback，
+  * 由它在处理电机反馈之前/之后顺路调用一次 Link_RxIsr()。
+  *
+  * 这样做的好处：
+  *   - CAN_receive.c 里你的电机分发逻辑一行都不用改（只多一行调用）；
+  *   - Link 层不需要 include 任何电机/App 头文件，保持独立；
+  *   - 中断里只有"入队"这一步，组包和 CRC 都在任务里做。
+  */
 #ifndef LINK_ISR_H
 #define LINK_ISR_H
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-#include "LinkConfig.h"
-#include "can.h"
-
-/* ==========================================================================
- * 电机反馈帧的处理函数原型
- * ========================================================================== */
-
 /**
-  * @brief 电机反馈帧处理函数（钩子）
-  * @param bus  1=CAN1，2=CAN2（同一 ID 在不同总线上可能是不同设备）
-  * @param id   帧的标准 ID
+  * @brief 板间帧入队（在 CAN 接收中断里调用）
+  * @param bus  1=CAN1，2=CAN2
+  * @param id   标准帧 ID
   * @param data 8 字节负载
   * @param size 实际 DLC
-  * @retval true  已处理
-  * @retval false 不认识的 ID，中断里忽略
-  * @note  运行在 CAN 接收中断上下文：禁止阻塞、osDelay、动态内存和打印。
-  *        本工程的实现是 App/Src/CAN_motor.c。
+  * @param now  HAL_GetTick()（调用方取一次传入，避免中断里重复读时基）
+  * @note  不认识的 ID 会被忽略，不会影响调用方后续的电机分发。
+  *        必须在中断上下文调用；不可阻塞、不可 osDelay。
   */
-typedef bool (*LinkFrameHandler)(uint8_t bus, uint16_t id, const uint8_t *data, size_t size);
-
-/* ==========================================================================
- * 对外接口
- * ========================================================================== */
-
-/**
-  * @brief 登记电机反馈帧处理钩子
-  * @param handler 处理函数；传 NULL 表示不处理任何电机帧
-  * @note  在启动调度器之前调用一次即可（本工程经 CanMotor_Init 在 main 的
-  *        USER CODE 2 段完成）。钩子必须在固件整个生命周期内有效。
-  */
-void Link_Isr_Init(LinkFrameHandler handler);
-
-/**
-  * @brief CAN FIFO0 接收中断的统一入口
-  * @note  这是 HAL 弱函数 HAL_CAN_RxFifo0MsgPendingCallback 的具体实现，
-  *        由 CAN1_RX0_IRQHandler / CAN2_RX0_IRQHandler 间接调用。
-  *        全工程只能有这一处定义，否则链接期会报重复定义。
-  */
-void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan);
+void Link_RxIsr(uint8_t bus, uint16_t id, const uint8_t *data, size_t size, uint32_t now);
 
 #endif
