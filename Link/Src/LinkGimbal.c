@@ -185,6 +185,7 @@ void LinkGimbal_Update(uint32_t now)
     static bool     was_allowed;   /**< 上一轮是否允许运动 */
     static bool     seen;          /**< 是否已经见过至少一条消息 */
     static bool     rearm;         /**< "回 0 挡"提示锁存 */
+    static bool     rearm_holding; /**< 是否已开始"回 0 挡"计时 */
     static uint32_t rearm_release_ms; /**< 满足回 0 挡后开始计时的时刻 */
     static uint16_t previous_keys; /**< 上一轮的键盘位图，用于求边沿 */
     static uint16_t sequence;      /**< 上一条消息的序号 */
@@ -228,18 +229,28 @@ void LinkGimbal_Update(uint32_t now)
     if (!allowed || !was_allowed || !same_session)
     {
         rearm = true;
+        rearm_holding = false;
         rearm_release_ms = 0;
     }
-    /* 操作手已经把发射挡、鼠标键都放开：开始计时，持续一段时间后解除提示 */
+    /* 操作手已经把发射挡、鼠标键都放开：开始计时，持续一段时间后解除提示。
+     * 注意用独立的 holding 标志而不是判断 "rearm_release_ms == 0"：
+     * HAL_GetTick() 在上电后 200ms 内可能恰好等于 0，那种写法会误判。 */
     if (rearm && allowed && cmd.ammo_mode == 0U && cmd.mouse_buttons == 0U)
     {
-        if (rearm_release_ms == 0U)
+        if (!rearm_holding)
+        {
+            rearm_holding = true;
             rearm_release_ms = now;
+        }
         else if ((uint32_t)(now - rearm_release_ms) >= LINK_REARM_HOLD_MS)
+        {
             rearm = false;
+        }
     }
-    else if (!allowed)
+    else if (!rearm_holding || !allowed)
     {
+        /* 又推了发射挡/鼠标键，或已经不允许运动：计时作废 */
+        rearm_holding = false;
         rearm_release_ms = 0;
     }
 
