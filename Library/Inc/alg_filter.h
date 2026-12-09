@@ -1,15 +1,8 @@
 #ifndef ALG_FILTER_H
 #define ALG_FILTER_H
-/* 注意：__FPU_PRESENT 必须在这里定义为 1。
- * 本工程的 arm_math.h 是"独立版"（不依赖 CMSIS 设备头），而 core_cm4.h 是
- * 通过 stm32f4xx_hal.h 引入的；两者对 __FPU_PRESENT 的期待不同。
- * 顺序很关键：先给 __FPU_PRESENT / ARM_MATH_CM4 定值，再包含 arm_math.h。 */
-#ifndef __FPU_PRESENT
-#define __FPU_PRESENT 1
-#endif
-#ifndef ARM_MATH_CM4
 #define ARM_MATH_CM4
-#endif
+#define __FPU_PRESENT 1
+#include "arm_math.h"
 #include "arm_math.h"
 #include "FreeRTOS.h"
 typedef struct {

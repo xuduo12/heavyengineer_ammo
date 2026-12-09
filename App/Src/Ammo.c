@@ -2,33 +2,19 @@
   * @file    Ammo.c
   * @brief   发射任务: 六路摩擦轮速度环 + 拨盘(卡弹检测/退弹) + 发弹检测 + 发数补偿
   *
-  * ===========================================================================
-  * 硬件分配
-  * ===========================================================================
-  *   摩擦轮 0x201~0x206 (CAN1)，控制帧 0x200(0~3) / 0x1FF(4~5)
-  *   拨盘   反馈 0x207     (CAN2)，控制帧 0x1FF 第 3 槽 (CAN2)
+  * 硬件分配:
+  *   摩擦轮 0x201~0x206 (CAN1), 控制帧 0x200(0~3) / 0x1FF(4~5)
+  *   拨盘   反馈 0x207     (CAN2), 控制帧 0x1FF 第 3 槽 (CAN2)
   *
-  * ===========================================================================
-  * 激活条件
-  * ===========================================================================
-  *   只有 status_ammo == 1 时才驱动摩擦轮与拨盘，其余状态全部停机。
-  *   若改由底盘通过板间通信下发发射许可，把四处 VT13_data_rc.status_ammo
-  *   换成 Link_Input_AmmoMode()（返回 0/1/2，且已叠加全部安全联锁）。
-  *
-  * ===========================================================================
-  * 控制周期
-  * ===========================================================================
-  *   1ms 基准分频到 2ms（500Hz），与摩擦轮 CAN 反馈率(1kHz)匹配。
-  *   注意所有"拍数"常量都按 AMMO_PERIOD_MS 折算，改动周期时要一起改。
+  * 激活条件: 只有 status_ammo == 1 时才驱动摩擦轮与拨盘, 其余状态全部停机。
   */
 #include "Ammo.h"
-
-#include "Link.h"
-#include "VT13_rc_ctrl.h"
+#include "chassis.h"
 #include "cmsis_os.h"
-#include "math.h"
-#include "motor.h"
 #include "remote_control.h"
+#include "VT13_rc_ctrl.h"
+#include "math.h"
+#include "ADRC.h"
 
 /* ==========================================================================
  * 可调参数
@@ -41,13 +27,9 @@
 #define AMMO_DETECT_MOTOR     3        /* 发弹检测只看这一路(3 = 0x204 一级上轮) */
 #define AMMO_MOTOR_NUM        6        /* 摩擦轮总数 */
 
-/* ---- 速度环算法选择 ---- */
-#define USE_PID               1        /* 1 = 使用 PID（当前采用） */
-#define USE_ADRC              0        /* 1 = 改用 ADRC（需要额外包含 ADRC.h） */
+#define USE_PID               1        /* 速度环算法选择: 1=PID, 0=ADRC */
+#define USE_ADRC              0
 
-#if USE_ADRC
-#include "ADRC.h"
-#endif
 /* ---- 拨盘(0x207, CAN2) ---- */
 #define TRIGGER_PID_KP        20.0f    /* 拨盘速度环 Kp */
 #define TRIGGER_PID_KI        0.5f     /* 拨盘速度环 Ki */
@@ -103,9 +85,7 @@ volatile float   motor_flt_lp_alpha = 0.0f;   /* 低通系数(由截止频率算
 
 /* ---- 速度环对象与参数 ---- */
 pid_type_def  ammo_vel_pid[AMMO_MOTOR_NUM];   /* 六路速度环 PID */
-#if USE_ADRC
-ADRC_type_def ammo_vel_adrc[AMMO_MOTOR_NUM];  /* 六路速度环 ADRC（仅 USE_ADRC=1 时编译） */
-#endif
+ADRC_type_def ammo_vel_adrc[AMMO_MOTOR_NUM];  /* 六路速度环 ADRC */
 
 fp32 ammo2up_PID[3]    = {1.7f, 0.007f, 0.2f};
 fp32 ammo2left_PID[3]  = {1.7f, 0.007f, 0.2f};
@@ -135,18 +115,15 @@ static uint16_t   comp_shot_seen        = 0;    /* 补偿侧已处理的打弹�
 /* ==========================================================================
  * 外部变量
  * ========================================================================== */
-/* 这些是电机驱动层的全局单例：
- *   data_motor    : 全车电机反馈（motor.c 定义，CAN_motor.c 在中断里填充）
- *   data_rc       : 大疆遥控器解析结果（remote_control.c 维护）
- *   data_referee  : 裁判系统数据（referee.c 维护）
- *   VT13_data_rc  : VT13 遥控器挡位与积分量（VT13_rc_ctrl.c 维护）
- *   hcan1/hcan2   : HAL 的 CAN 句柄（can.c 定义） */
-extern data_motor_t      data_motor;
-extern data_rc_t         data_rc;
-extern data_referee_t    data_referee;
-extern VT13_data_rc_t    VT13_data_rc;
-extern CAN_HandleTypeDef hcan1;
-extern CAN_HandleTypeDef hcan2;
+extern data_g2c_gimbal_t  data_g2c_gimbal;
+extern data_c2g_gimbal_t  data_c2g_gimbal;
+extern data_c2g_chassis_t data_c2g_chassis;
+extern data_motor_t       data_motor;
+extern data_rc_t          data_rc;
+extern data_referee_t     data_referee;
+extern VT13_data_rc_t     VT13_data_rc;
+extern CAN_HandleTypeDef  hcan1;
+extern CAN_HandleTypeDef  hcan2;
 
 /* ==========================================================================
  * 内部函数声明
@@ -197,16 +174,13 @@ void Ammo_Task(void const * argument)
     PID_init(&ammo_vel_pid[4], PID_DELTA, ammo1left_PID,  AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT);
     PID_init(&ammo_vel_pid[5], PID_DELTA, ammo1right_PID, AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT);
 
-    /* ADRC 参数: w0, wc, b0, r, h, out_max
-     * 仅在 USE_ADRC=1 时编译；当前使用 PID，这里被条件编译掉，不占 Flash。 */
-#if USE_ADRC
+    /* ADRC 参数: w0, wc, b0, r, h, out_max */
     ADRC_Init(&ammo_vel_adrc[0], ADRC_VEL, 12.0f, 3.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[1], ADRC_VEL, 12.0f, 3.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[2], ADRC_VEL, 12.0f, 3.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[3], ADRC_VEL, 15.0f, 3.0f, 4.5f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[4], ADRC_VEL, 15.0f, 4.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[5], ADRC_VEL, 15.0f, 4.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
-#endif
 
     /* ---- 拨盘速度环初始化 ---- */
     PID_init(&trigger_pid, PID_DELTA, trigger_pid_param,
@@ -217,7 +191,7 @@ void Ammo_Task(void const * argument)
 
     while (1)
     {
-        /* 1ms 基准分频: 未到 2ms 直接跳过, 保证控制逻辑严格 500Hz */
+        /* 1ms 基准分频: 未到 4ms 直接跳过, 保证控制逻辑严格 250Hz */
         if (++tick_div < AMMO_TICK_DIV)
         {
             osDelay(1);
@@ -444,32 +418,21 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
 /* ==========================================================================
  * 辅助: 清控制器 / 发零电流
  * ========================================================================== */
-/**
-  * @brief 清空六路速度环的所有中间量并发零电流
-  * @note  停机、切挡、重新进入发射状态时调用，避免上一次的积分残留导致
-  *        起步瞬间猛冲。
-  */
 static void Ammo_ResetController(void)
 {
     for (uint8_t i = 0; i < AMMO_MOTOR_NUM; i++)
     {
-#if USE_ADRC
         ADRC_Reset(&ammo_vel_adrc[i]);
-#endif
         PID_clear(&ammo_vel_pid[i]);
         ammo_out[i] = 0;
     }
     Ammo_DropDetect_Reset();
 }
 
-/**
-  * @brief 给六路摩擦轮发零电流
-  * @note  0x200 控 0~3 号，0x1FF 控 4~5 号（同一组帧的槽位 0/1）。
-  */
 static void Ammo_SendZero(void)
 {
-    DJ_124_ctrl(&hcan1, 0x200, 0, 0, 0, 0); /* 摩擦轮 0~3 */
-    DJ_124_ctrl(&hcan1, 0x1FF, 0, 0, 0, 0); /* 摩擦轮 4~5 */
+    DJ_124_ctrl(&hcan1, 0x200, 0, 0, 0, 0); /* 0-3 */
+    DJ_124_ctrl(&hcan1, 0x1FF, 0, 0, 0, 0); /* 4-5 */
 }
 
 /* ==========================================================================
@@ -490,21 +453,13 @@ static void Ammo_FilterUpdateCoeff(void)
 }
 
 /* ==========================================================================
- * 发射许可标志（本板内部使用，也是对外上报的"拨盘是否允许拨弹"）
+ * 发射标志
  *
- * ammo_shoot_flag = 0 -> 拨盘停转, 1 -> 允许打弹
+ * shoot_flag = 0 -> 拨盘停转, 1 -> 允许打弹
  *   status_gimbal == 2 : 空转期内恒 0; 检测到发弹后置 0 并保持 SHOOT_FLAG_HOLD_MS
  *   status_gimbal == 1 : 恒 1
  *   status_gimbal == 0 : 恒 0
- *
- * 说明：旧框架把这个标志塞进 data_g2c_gimbal.g2c_info_shoot_flag 再经老
- * c2c 发给底盘。重构后板间只走 32 字节反馈帧，而这个标志没有对应的协议
- * 字段，因此改为本模块内部的静态变量。若底盘确实需要这个信息，正确做法是
- * 在 LinkProtocol.h 的反馈帧里增加一个字段（例如复用 byte 3 的 fault 高位），
- * 而不是把旧结构体恢复回来。
  * ========================================================================== */
-static uint8_t ammo_shoot_flag = 0;
-
 static void Ammo_ShootFlag(void)
 {
     if (VT13_data_rc.status_gimbal == 2)
@@ -514,27 +469,28 @@ static void Ammo_ShootFlag(void)
         /* 起轮空转期: 拨盘停转, 不准打弹 */
         if (VT13_data_rc.status_ammo == 1 && (int32_t)(now - detect_blank_until) < 0)
         {
-            ammo_shoot_flag = 0;
+            data_g2c_gimbal.g2c_info_shoot_flag = 0;
             return;
         }
 
         if (ammo_drop_count != shoot_flag_last_count)
         {
             shoot_flag_last_count = ammo_drop_count;
-            shoot_flag_until = now + pdMS_TO_TICKS(SHOOT_FLAG_HOLD_MS);
+            shoot_flag_until      = now + pdMS_TO_TICKS(SHOOT_FLAG_HOLD_MS);
         }
 
-        ammo_shoot_flag = ((int32_t)(now - shoot_flag_until) < 0) ? 0 : 1;
+        data_g2c_gimbal.g2c_info_shoot_flag =
+            ((int32_t)(now - shoot_flag_until) < 0) ? 0 : 1;
     }
     else if (VT13_data_rc.status_gimbal == 1)
     {
         shoot_flag_until = 0;
-        ammo_shoot_flag = 1;
+        data_g2c_gimbal.g2c_info_shoot_flag = 1;
     }
     else /* status_gimbal == 0 */
     {
         shoot_flag_until = 0;
-        ammo_shoot_flag = 0;
+        data_g2c_gimbal.g2c_info_shoot_flag = 0;
     }
 }
 
