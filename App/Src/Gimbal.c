@@ -309,7 +309,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_DIAOSHE_POS, 0, 100.0f, 0.5f, -1.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS,    0, 500.0f, 5.0f, 3.8f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 200.0f, 0.5f, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 00.0f, 0.5f, 0);osDelay(1);
                 /* status_ammo 退出 1 -> 回到 BACK */
                 if (VT13_data_rc.status_ammo != 1)
                 {
