@@ -18,7 +18,7 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK)
         return;
 
-    /* 鏉块棿閫氫俊(0x500~0x533): 浜ょ粰 RobotC2C 鍒嗙墖閲嶇粍銆?
+    /* 板间通信(0x500~0x533): 交给 RobotC2C 分片重组
      * 涓柇閲屽彧澶嶅埗鍏ラ槦, 涓嶈В鐮併?佷笉鎵ц鍔ㄤ綔銆? */
     Link_RxIsr(hcan == &hcan1 ? 1U : 2U, (uint16_t)rx_header.StdId, rx_data, (size_t)rx_header.DLC, HAL_GetTick());
     if(hcan == &hcan1)

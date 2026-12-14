@@ -29,8 +29,8 @@ float uint_to_float(int x_int , float x_min , float x_max , int bits)
 
 
 /**
-  * @brief          can鍙戞暟鎹?
-  * @param hcan     can浣嶏紙&hcan1/&hcan2锛?
+  * @brief          can发数
+  * @param hcan     can位（&hcan1/&hcan2
   * @param id       can id
   * @param data     鍙戦?佹暟鎹?
   * @param len      数据长度
@@ -190,15 +190,15 @@ void DJ_124_ctrl(CAN_HandleTypeDef* hcan , uint16_t motor_id , int16_t motor1 , 
 
 
 /**
-  * @brief 3508/2006閫熷害鐜?
+  * @brief 3508/2006速度
   * @param hcan &hcan1 / &hcan2
   * @param motor_id 鍙戦?両D
-  * @param pid_vel pid鍙傛暟缁撴瀯浣?
+  * @param pid_vel pid参数结构
   * @param motor_measure 电机反馈数据
-  * @param vel1 鐢垫満1杞??
-  * @param vel2 鐢垫満2杞??
-  * @param vel3 鐢垫満3杞??
-  * @param vel4 鐢垫満4杞??
+  * @param vel1 电机1转
+  * @param vel2 电机2转
+  * @param vel3 电机3转
+  * @param vel4 电机4转
   * @return none 
   */
 void DJ_124_ctrl_vel(CAN_HandleTypeDef* hcan , uint16_t motor_id , pid_type_def pid_vel[4] , motor_measure_DJ_t motor_measure[4] , int16_t vel1 , int16_t vel2 , int16_t vel3 , int16_t vel4)
@@ -221,10 +221,10 @@ void DJ_124_ctrl_vel(CAN_HandleTypeDef* hcan , uint16_t motor_id , pid_type_def 
 
 
  /**
-  * @brief 3508/2006浣嶇疆鐜?
+  * @brief 3508/2006位置
   * @param hcan &hcan1 / &hcan2
   * @param motor_id 鍙戦?両D
-  * @param pid_vel pid鍙傛暟缁撴瀯浣?
+  * @param pid_vel pid参数结构
   * @param motor_measure 电机反馈数据
   * @param pos1 电机1位置
   * @param pos2 电机2位置
@@ -291,17 +291,17 @@ void DJ_124_ctrl_vel(CAN_HandleTypeDef* hcan , uint16_t motor_id , pid_type_def 
  */
 void DM_motor_fbdata(motor_measure_DM_t *motor, uint8_t *rx_data)
 {
-  motor->id = (rx_data[0]) & 0x0F;                       // 鐢垫満鎺у埗id锛歞ata[0]楂樺洓浣?
+  motor->id = (rx_data[0]) & 0x0F;                       // 电机控制id：data[0]高四
   motor->err = (rx_data[0]) >> 4;                        // 閿欒鐘舵?乨ata[0]鐨勫悗鍥涗綅
   motor->p_int = (rx_data[1] << 8) | rx_data[2];         // 位置值data[1][2]
-  motor->v_int = (rx_data[3] << 4) | (rx_data[4] >> 4);  // 閫熷害鍊糳ata[3]鍜宒ata[4]楂樺洓浣?
+  motor->v_int = (rx_data[3] << 4) | (rx_data[4] >> 4);  // 速度值data[3]和data[4]高四
   motor->t_int = ((rx_data[4] & 0xF) << 8) | rx_data[5]; // 电机扭矩data[4]后四位和data[5]
   // 绾挎?ф槧灏勶紝灏嗘诞鐐瑰瀷鏁版嵁杞崲鎴愭湁绗﹀彿鐨勫畾鐐规暟鎹?
   motor->pos = uint_to_float(motor->p_int, DM_P_MIN, DM_P_MAX, 16); // (-12.5,12.5)->(-720,720)
   motor->vel = uint_to_float(motor->v_int, DM_V_MIN, DM_V_MAX, 12);        // (-45.0,45.0)
   motor->tor = uint_to_float(motor->t_int, DM_T_MIN, DM_T_MAX, 12);        // (-18.0,18.0)
-  motor->T_mos = (float)(rx_data[6]);                                      // 椹卞姩涓妋os鐨勫钩鍧囨俯搴?
-  motor->T_Rotor = (float)(rx_data[7]);                                    // 鐢垫満绾垮湀鐨勫钩鍧囨俯搴?
+  motor->T_mos = (float)(rx_data[6]);                                      // 驱动上mos的平均温
+  motor->T_Rotor = (float)(rx_data[7]);                                    // 电机线圈的平均温
 }
 /**
   * @brief MIT模式控制
