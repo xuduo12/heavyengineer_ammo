@@ -36,13 +36,13 @@ typedef struct
 
 extern imu_t imu;
 
-// º¯ÊıÉùÃ÷
+// å‡½æ•°å£°æ˜
 void IMU_UpdateData(uint8_t* pData);
 void IMU_RequestData(CAN_HandleTypeDef* hcan, uint16_t can_id, uint8_t reg);
 int float_to_uint(float x_float, float x_min, float x_max, int bits);
 float uint_to_float(int x_int, float x_min, float x_max, int bits);
 
-// Êı¾İ¼Ä´æÆ÷ÀàĞÍ
+// æ•°æ®å¯„å­˜å™¨ç±»å‹
 #define IMU_REG_ACCEL 0x01
 #define IMU_REG_GYRO  0x02
 #define IMU_REG_EULER 0x03

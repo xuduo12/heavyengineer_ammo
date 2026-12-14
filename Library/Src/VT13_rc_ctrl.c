@@ -3,13 +3,13 @@
 #include "crc_ref.h"
 //#include "detect_task.h"
 
-/* ================= ·¢Éä¿ØÖÆÄ£Ê½(±àÒëÆÚÑ¡Ôñ) =================
- * 0 = Ò£¿ØÆ÷(Ä¬ÈÏ):
- *       shutter      -> status_ammo ÔÚ 0/1 Ö®¼äÇĞ»»
- *       right_button -> °´×¡ÖÃ 2, ËÉ¿ª»Ø 0
- * 1 = ¼üÊóÄ£Ê½:
- *       mouse.press_l -> ×ó¼ü°´ÏÂ status_ammo = 1, ËÉ¿ª = 0
- * ¸ÄÕâÀïÖ®ºóÖØĞÂ make ¼´¿É, ²»ĞèÒª¸Ä±ğµÄ´úÂë¡£
+/* ================= å‘å°„æ§åˆ¶æ¨¡å¼(ç¼–è¯‘æœŸé€‰æ‹©) =================
+ * 0 = é¥æ§å™¨(é»˜è®¤):
+ *       shutter      -> status_ammo åœ¨ 0/1 ä¹‹é—´åˆ‡æ¢
+ *       right_button -> æŒ‰ä½ç½® 2, æ¾å¼€å› 0
+ * 1 = é”®é¼ æ¨¡å¼:
+ *       mouse.press_l -> å·¦é”®æŒ‰ä¸‹ status_ammo = 1, æ¾å¼€ = 0
+ * æ”¹è¿™é‡Œä¹‹åé‡æ–° make å³å¯, ä¸éœ€è¦æ”¹åˆ«çš„ä»£ç ã€‚
  */
 #define AMMO_CTRL_USE_MOUSE   0
 
@@ -17,9 +17,9 @@
 VT13_RC_ctrl_t VT13_rc_ctrl;
 VT13_data_rc_t VT13_data_rc;
 /**
- * @brief          »ñÈ¡Ò£¿ØÆ÷Êı¾İÖ¸Õë
+ * @brief          è·å–é¥æ§å™¨æ•°æ®æŒ‡é’ˆ
  * @param[in]      none
- * @retval         Ò£¿ØÆ÷Êı¾İÖ¸Õë
+ * @retval         é¥æ§å™¨æ•°æ®æŒ‡é’ˆ
  */
 const VT13_RC_ctrl_t *get_VT13_remote_control_point(void)
 {
@@ -27,9 +27,9 @@ const VT13_RC_ctrl_t *get_VT13_remote_control_point(void)
 }
 
 /**
- * @brief          Ò£¿ØÆ÷Ğ­Òé½âÎö
- * @param[in]      VT13_buf: Ô­ÉúÊı¾İÖ¸Õë
- * @param[out]     rc_ctrl: Ò£¿ØÆ÷Êı¾İÖ¸
+ * @brief          é¥æ§å™¨åè®®è§£æ
+ * @param[in]      VT13_buf: åŸç”Ÿæ•°æ®æŒ‡é’ˆ
+ * @param[out]     rc_ctrl: é¥æ§å™¨æ•°æ®æŒ‡
  * @retval         none
  */
 void VT13_to_rc( uint8_t *VT13_buf, VT13_RC_ctrl_t *rc_ctrl)
@@ -99,14 +99,14 @@ void VT13_read_data(VT13_data_rc_t *VT13_data_rc)
     VT13_data_rc->speed_x = VT13_data_rc->VT13_ctrl->rc.ch[0];
     VT13_data_rc->speed_yaw = VT13_data_rc->VT13_ctrl->rc.ch[3];
 
-    /* pitch Ò¡¸Ë»ı·Ö: ch[2] ÏòÉÏ±äĞ¡, ÏòÏÂÔö´ó(È¡¸ººÅ)
-     * angle_pitch ±£´æµÄÊÇ"Ïà¶Ô½øÈë BACK Ê± IMU ½Ç¶ÈµÄÆ«ÒÆÁ¿(¶È)"
-     * ·¶Î§ÓÉ Gimbal Àï»»Ëã³Éµç»úÎ»ÖÃºóÔÙÏŞÎ» */
+    /* pitch æ‘‡æ†ç§¯åˆ†: ch[2] å‘ä¸Šå˜å°, å‘ä¸‹å¢å¤§(å–è´Ÿå·)
+     * angle_pitch ä¿å­˜çš„æ˜¯"ç›¸å¯¹è¿›å…¥ BACK æ—¶ IMU è§’åº¦çš„åç§»é‡(åº¦)"
+     * èŒƒå›´ç”± Gimbal é‡Œæ¢ç®—æˆç”µæœºä½ç½®åå†é™ä½ */
     VT13_data_rc->angle_pitch -= (VT13_data_rc->VT13_ctrl->rc.ch[2] * 1.0f / 2000.0f);
 
-    /* yaw Ò¡¸Ë»ı·Ö: ch[3] »ı·Ö³ö yaw Ä¿±ê½Ç(¶È)
-     * angle_yaw ÊÇ 0x3 µç»úÄ¿±êÎ»ÖÃ(»¡¶È)µÄ»»ËãÔ´, ÏŞÎ»ÔÚ Gimbal Àï×ö
-     * Óë speed_yaw »¥²»Ó°Ïì: speed_yaw Ö±½ÓÈ¡ ch[3] Ô­Ê¼Öµ */
+    /* yaw æ‘‡æ†ç§¯åˆ†: ch[3] ç§¯åˆ†å‡º yaw ç›®æ ‡è§’(åº¦)
+     * angle_yaw æ˜¯ 0x3 ç”µæœºç›®æ ‡ä½ç½®(å¼§åº¦)çš„æ¢ç®—æº, é™ä½åœ¨ Gimbal é‡Œåš
+     * ä¸ speed_yaw äº’ä¸å½±å“: speed_yaw ç›´æ¥å– ch[3] åŸå§‹å€¼ */
     VT13_data_rc->angle_yaw -= (VT13_data_rc->VT13_ctrl->rc.ch[3] * 1.0f / 2000.0f);
 	switch (VT13_data_rc->VT13_ctrl->rc.mode_sw)
     {
@@ -117,9 +117,9 @@ void VT13_read_data(VT13_data_rc_t *VT13_data_rc)
         default: break;
     }
 
-    /* ·¢Éä×´Ì¬(¾ßÌåĞĞÎªÓÉ AMMO_CTRL_USE_MOUSE ¾ö¶¨, ¼ûÎÄ¼şÍ·²¿):
-     *   Ò£¿ØÆ÷Ä£Ê½: shutter ÔÚ 0/1 ¼äÇĞ»», right_button °´×¡ÖÃ 2 / ËÉ¿ª»Ø 0
-     *   ¼üÊóÄ£Ê½  : mouse.press_l °´ÏÂÖÃ 1 / ËÉ¿ªÖÃ 0
+    /* å‘å°„çŠ¶æ€(å…·ä½“è¡Œä¸ºç”± AMMO_CTRL_USE_MOUSE å†³å®š, è§æ–‡ä»¶å¤´éƒ¨):
+     *   é¥æ§å™¨æ¨¡å¼: shutter åœ¨ 0/1 é—´åˆ‡æ¢, right_button æŒ‰ä½ç½® 2 / æ¾å¼€å› 0
+     *   é”®é¼ æ¨¡å¼  : mouse.press_l æŒ‰ä¸‹ç½® 1 / æ¾å¼€ç½® 0
      */
     static uint8_t shutter_last = 0;
     static uint8_t right_btn_last = 0;
@@ -130,27 +130,27 @@ void VT13_read_data(VT13_data_rc_t *VT13_data_rc)
     if(VT13_data_rc->status_gimbal == 1 || VT13_data_rc->status_gimbal == 2)
     {
 #if AMMO_CTRL_USE_MOUSE
-        /* ---------- ¼üÊóÄ£Ê½: Êó±ê×ó¼ü°´×¡ = ·¢Éä(1), ËÉ¿ª = Í£(0) ---------- */
+        /* ---------- é”®é¼ æ¨¡å¼: é¼ æ ‡å·¦é”®æŒ‰ä½ = å‘å°„(1), æ¾å¼€ = åœ(0) ---------- */
         VT13_data_rc->status_ammo = (mouse_left == 1) ? 1 : 0;
         (void)shutter_last;
         (void)right_btn_last;
 #else
-        /* ---------- Ò£¿ØÆ÷Ä£Ê½ ---------- */
+        /* ---------- é¥æ§å™¨æ¨¡å¼ ---------- */
         if (right_btn == 1)
         {
-            /* °´×¡ÓÒ¼ü: ÖÃ 2 */
+            /* æŒ‰ä½å³é”®: ç½® 2 */
             VT13_data_rc->status_ammo = 2;
         }
         else
         {
             if (right_btn_last == 1)
             {
-                /* ¸Õ¸ÕËÉ¿ªÓÒ¼ü -> »Øµ½ 0 */
+                /* åˆšåˆšæ¾å¼€å³é”® -> å›åˆ° 0 */
                 VT13_data_rc->status_ammo = 0;
             }
             else if (shutter_now == 1 && shutter_last == 0)
             {
-                /* shutter °´ÏÂ -> ÔÚ 0/1 Ö®¼äÇĞ»» */
+                /* shutter æŒ‰ä¸‹ -> åœ¨ 0/1 ä¹‹é—´åˆ‡æ¢ */
                 VT13_data_rc->status_ammo = (VT13_data_rc->status_ammo == 0) ? 1 : 0;
             }
         }
@@ -159,11 +159,11 @@ void VT13_read_data(VT13_data_rc_t *VT13_data_rc)
     }
     else
     {
-        /* ²»ÔÚ·¢Éä×´Ì¬: ×´Ì¬ÇåÁã */
+        /* ä¸åœ¨å‘å°„çŠ¶æ€: çŠ¶æ€æ¸…é›¶ */
         VT13_data_rc->status_ammo = 0;
     }
 
-    /* ¼ÇÂ¼±¾´Î°´¼ü×´Ì¬, ±£Ö¤Ö»ÓĞÕæÕıµÄ±ßÑØ²ÅÏìÓ¦ */
+    /* è®°å½•æœ¬æ¬¡æŒ‰é”®çŠ¶æ€, ä¿è¯åªæœ‰çœŸæ­£çš„è¾¹æ²¿æ‰å“åº” */
     shutter_last   = shutter_now;
     right_btn_last = right_btn;
 }

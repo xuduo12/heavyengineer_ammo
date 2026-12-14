@@ -18,8 +18,8 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK)
         return;
 
-    /* 板间通信(0x500~0x533): 交给 RobotC2C 分片重组�?
-     * 中断里只复制入队, 不解码�?�不执行动作�? */
+    /* 鏉块棿閫氫俊(0x500~0x533): 浜ょ粰 RobotC2C 鍒嗙墖閲嶇粍銆?
+     * 涓柇閲屽彧澶嶅埗鍏ラ槦, 涓嶈В鐮併?佷笉鎵ц鍔ㄤ綔銆? */
     Link_RxIsr(hcan == &hcan1 ? 1U : 2U, (uint16_t)rx_header.StdId, rx_data, (size_t)rx_header.DLC, HAL_GetTick());
     if(hcan == &hcan1)
     {//回去的id按照实际修改
@@ -41,7 +41,7 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     {
         switch (rx_header.StdId)
         {
-            /* ���̵��: ���� 0x207, ����֡�� CAN2 �� 0x1FF �� 3 �� */
+            /* 拨盘电机: 反馈 0x207, 控制帧走 CAN2 的 0x1FF 第 3 槽 */
             case 0x207: DJ_motor_fbdata(&data_motor.Trigger_motor_measure, rx_data); break;
             default: break;
         }
