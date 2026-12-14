@@ -63,12 +63,12 @@
 
 /**
   * @brief                  适用M3508、M2006、GM6020、DM3519
-  * @param  ecd             杞瓙缂栫爜鍣ㄨ搴?
-  * @param  speed_rpm       褰撳墠杞??
+  * @param  ecd             转子编码器角
+  * @param  speed_rpm       当前转
   * @param  given_current   实际电流
   * @param  temperate       转子温度
   * @param  last_ecd        上一帧编码器角度
-  * @param  last_speed      涓婁竴甯ц浆閫?
+  * @param  last_speed      上一帧转
   */
 typedef struct
 {
@@ -120,7 +120,7 @@ typedef struct
 }motor_measure_DM_t;
 
 /**
-  * @brief                          鐢垫満鎶ユ枃缁撴瀯浣?
+  * @brief                          电机报文结构
   * @param Chassis_motor_measure    底盘电机报文
   * @param Pit_motor_measure        PIT电机报文
   * @param Yaw_motor_measure        Yaw电机报文
