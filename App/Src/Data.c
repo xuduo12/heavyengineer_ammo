@@ -18,9 +18,8 @@ extern data_g2c_chassis_t data_g2c_chassis;
 extern data_c2g_chassis_t data_c2g_chassis;
 extern data_ins_t data_ins;
 extern VT13_data_rc_t VT13_data_rc;
-
-extern float ammo_speed_lpf[6];   /* Ammo.c 閲屾粦鍔ㄥ钩鍧囨护娉㈠悗鐨勮浆閫? */
-/* Ammo.c 閲屾墦寮规帀閫熻褰曪紙姣忓彂鏇存柊涓?娆★級 */
+extern float ammo_speed_lpf[6];   /* Ammo.c 里滑动平均滤波后的转? */
+/* Ammo.c 里打弹掉速记录（每发更新?次） */
 extern float    ammo_dip_peak[6];
 extern float    ammo_dip_max[6];
 extern uint16_t ammo_drop_count;

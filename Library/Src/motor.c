@@ -29,8 +29,8 @@ float uint_to_float(int x_int , float x_min , float x_max , int bits)
 
 
 /**
-  * @brief          can发数
-  * @param hcan     can位（&hcan1/&hcan2
+  * @brief          can发数?
+  * @param hcan     can浣嶏紙&hcan1/&hcan2锛?
   * @param id       can id
   * @param data     鍙戦?佹暟鎹?
   * @param len      数据长度
@@ -55,22 +55,22 @@ uint8_t canx_send_data(CAN_HandleTypeDef *hcan, uint16_t id, uint8_t *data, uint
     return 0;
 }
 
-/* ---------------- 杞?熸护娉㈠弬鏁? ---------------- */
-#define MOTOR_FLT_FS_HZ     1000.0f     /* CAN 鍙嶉鐜? 1kHz */
+/* ---------------- 转?滤波参? ---------------- */
+#define MOTOR_FLT_FS_HZ     1000.0f     /* CAN 反馈? 1kHz */
 #define MOTOR_FLT_MA_WIN    6           /* 滑动平均窗口(<=8) */
-#define MOTOR_FLT_LP_FC_HZ  10.0f       /* 涓?闃朵綆閫氭埅姝㈤鐜? */
+#define MOTOR_FLT_LP_FC_HZ  10.0f       /* ?阶低通截止频? */
 
-/* 涓? Ammo.c 閲屽悓鍚嶅彲璋冨彉閲忎簰鏂?: 杩欓噷鐩存帴寮曠敤閭ｈ竟鐨勫畾涔?, 涓嶅湪鏈枃浠堕噸澶嶅畾涔? */
+/* ? Ammo.c 里同名可调变量互?: 这里直接引用那边的定?, 不在本文件重复定? */
 extern volatile uint8_t motor_flt_ma_en;
 extern volatile uint8_t motor_flt_ma_win;
 extern volatile uint8_t motor_flt_lp_en;
 extern volatile float   motor_flt_lp_fc;
 
 /**
-  * @brief          DJ鐢垫満杞?熸护娉? (婊戝姩骞冲潎 -> 涓?闃朵綆閫?)
-  *                 蹇呴』鍦? CAN 鎺ユ敹涓柇閲屾瘡甯ц皟鐢?, 渚濊禆 1kHz 鐨勮皟鐢ㄥ懆鏈?
+  * @brief          DJ电机转?滤? (滑动平均 -> ?阶低?)
+  *                 必须? CAN 接收中断里每帧调?, 依赖 1kHz 的调用周?
   * @param motor    单个电机报文
-  * @param raw      鏈抚鍘熷杞?? (鏈夌鍙?, rpm)
+  * @param raw      本帧原始转?? (有符?, rpm)
   * @return         none
   * @note           同时维护 speed_ma / speed_lp / speed_dip_peak
   */
@@ -110,20 +110,20 @@ static void DJ_motor_speed_filter(motor_measure_DJ_t *motor , float raw)
         motor->speed_ma = raw;
     }
 
-    /* ---- 2) 涓?闃朵綆閫? ---- */
+    /* ---- 2) ?阶低? ---- */
     if (motor_flt_lp_en)
     {
         float fc = motor_flt_lp_fc;
         if (!motor->lp_init)
         {
-            motor->speed_lp = motor->speed_ma;   /* 棣栧抚鐩存帴璺熼殢, 閬垮厤浠? 0 鐖崌 */
+            motor->speed_lp = motor->speed_ma;   /* 首帧直接跟随, 避免? 0 爬升 */
             motor->lp_init  = 1;
         }
         else
         {
             float alpha;
             if (fc <= 0.0f || fc > MOTOR_FLT_FS_HZ * 0.5f)
-                alpha = 1.0f;                     /* 鍏抽棴浣庨??, 鐩存帴璺熼殢 */
+                alpha = 1.0f;                     /* 关闭低??, 直接跟随 */
             else
                 alpha = 1.0f - expf(-2.0f * 3.14159265f * fc / MOTOR_FLT_FS_HZ);
             motor->speed_lp += alpha * (motor->speed_ma - motor->speed_lp);
@@ -135,9 +135,9 @@ static void DJ_motor_speed_filter(motor_measure_DJ_t *motor , float raw)
         motor->speed_lp = motor->speed_ma;
     }
 
-    /* ---- 3) 鎺夐?熷嘲鍊间繚鎸?: 婊ゆ尝鍚庝笌鍘熷鍊间箣宸殑骞呭害 ----
-     * 鍙湪"婊ゆ尝鍚庤浆閫熼珮浜庡師濮嬭浆閫?"鏃惰姝ｆ帀骞?, 鍗崇湡瀹炵殑鎺夐?熺灛闂?;
-     * 鐢? 2ms 浠诲姟璇昏蛋鍚庢竻闆躲?? */
+    /* ---- 3) 掉?峰值保?: 滤波后与原始值之差的幅度 ----
+     * 只在"滤波后转速高于原始转?"时记正掉?, 即真实的掉?瞬?;
+     * ? 2ms 任务读走后清零?? */
     float dip = fabsf(motor->speed_lp) - fabsf(raw);
     if (dip > motor->speed_dip_peak) motor->speed_dip_peak = dip;
 }
@@ -153,17 +153,17 @@ void DJ_motor_fbdata(motor_measure_DJ_t *motor , uint8_t *rx_data)
     motor->last_ecd = motor->ecd;
     motor->last_speed = motor->speed_rpm;
     motor->ecd = (uint16_t)((rx_data)[0] << 8 | (rx_data)[1]);
-    motor->speed_rpm = (int16_t)((rx_data)[2] << 8 | (rx_data)[3]);   /* 杞?熸槸鏈夌鍙疯ˉ鐮? */
+    motor->speed_rpm = (int16_t)((rx_data)[2] << 8 | (rx_data)[3]);   /* 转?是有符号补? */
     motor->given_current = (int16_t)((rx_data)[4] << 8 | (rx_data)[5]);
     motor->temperate = (rx_data)[6];
 
-    /* 姣忓抚鍋氫竴娆℃护娉? + 鎺夐?熷嘲鍊肩淮鎶? (1kHz) */
+    /* 每帧做一次滤? + 掉?峰值维? (1kHz) */
     DJ_motor_speed_filter(motor, (float)motor->speed_rpm);
 }
 
 
 /**
-  * @brief          3508/2006鐢垫祦寮?鐜?
+  * @brief          3508/2006电流??
   * @param hcan     &hcan1 / &hcan2
   * @param motor_id 鍙戦?乮d
   * @param motor1   电机1电流
@@ -190,15 +190,15 @@ void DJ_124_ctrl(CAN_HandleTypeDef* hcan , uint16_t motor_id , int16_t motor1 , 
 
 
 /**
-  * @brief 3508/2006速度
+  * @brief 3508/2006速度?
   * @param hcan &hcan1 / &hcan2
   * @param motor_id 鍙戦?両D
-  * @param pid_vel pid参数结构
+  * @param pid_vel pid参数结构?
   * @param motor_measure 电机反馈数据
-  * @param vel1 电机1转
-  * @param vel2 电机2转
-  * @param vel3 电机3转
-  * @param vel4 电机4转
+  * @param vel1 电机1转??
+  * @param vel2 电机2转??
+  * @param vel3 电机3转??
+  * @param vel4 电机4转??
   * @return none 
   */
 void DJ_124_ctrl_vel(CAN_HandleTypeDef* hcan , uint16_t motor_id , pid_type_def pid_vel[4] , motor_measure_DJ_t motor_measure[4] , int16_t vel1 , int16_t vel2 , int16_t vel3 , int16_t vel4)
@@ -221,10 +221,10 @@ void DJ_124_ctrl_vel(CAN_HandleTypeDef* hcan , uint16_t motor_id , pid_type_def 
 
 
  /**
-  * @brief 3508/2006位置
+  * @brief 3508/2006位置?
   * @param hcan &hcan1 / &hcan2
   * @param motor_id 鍙戦?両D
-  * @param pid_vel pid参数结构
+  * @param pid_vel pid参数结构?
   * @param motor_measure 电机反馈数据
   * @param pos1 电机1位置
   * @param pos2 电机2位置
@@ -291,21 +291,21 @@ void DJ_124_ctrl_vel(CAN_HandleTypeDef* hcan , uint16_t motor_id , pid_type_def 
  */
 void DM_motor_fbdata(motor_measure_DM_t *motor, uint8_t *rx_data)
 {
-  motor->id = (rx_data[0]) & 0x0F;                       // 电机控制id：data[0]高四
-  motor->err = (rx_data[0]) >> 4;                        // 閿欒鐘舵?乨ata[0]鐨勫悗鍥涗綅
+  motor->id = (rx_data[0]) & 0x0F;                       // 电机控制id：data[0]高四?
+  motor->err = (rx_data[0]) >> 4;                        // 错误状?data[0]的后四位
   motor->p_int = (rx_data[1] << 8) | rx_data[2];         // 位置值data[1][2]
-  motor->v_int = (rx_data[3] << 4) | (rx_data[4] >> 4);  // 速度值data[3]和data[4]高四
+  motor->v_int = (rx_data[3] << 4) | (rx_data[4] >> 4);  // 速度值data[3]和data[4]高四?
   motor->t_int = ((rx_data[4] & 0xF) << 8) | rx_data[5]; // 电机扭矩data[4]后四位和data[5]
-  // 绾挎?ф槧灏勶紝灏嗘诞鐐瑰瀷鏁版嵁杞崲鎴愭湁绗﹀彿鐨勫畾鐐规暟鎹?
+  // 线?映射，将浮点型数据转换成有符号的定点数?
   motor->pos = uint_to_float(motor->p_int, DM_P_MIN, DM_P_MAX, 16); // (-12.5,12.5)->(-720,720)
   motor->vel = uint_to_float(motor->v_int, DM_V_MIN, DM_V_MAX, 12);        // (-45.0,45.0)
   motor->tor = uint_to_float(motor->t_int, DM_T_MIN, DM_T_MAX, 12);        // (-18.0,18.0)
-  motor->T_mos = (float)(rx_data[6]);                                      // 驱动上mos的平均温
-  motor->T_Rotor = (float)(rx_data[7]);                                    // 电机线圈的平均温
+  motor->T_mos = (float)(rx_data[6]);                                      // 驱动上mos的平均温?
+  motor->T_Rotor = (float)(rx_data[7]);                                    // 电机线圈的平均温?
 }
 /**
   * @brief MIT模式控制
-  * @param hcan 鎵?鍦╟an鎺ュ彛
+  * @param hcan ?在can接口
   * @param motor_id 电机id
   * @param pos 电机角度
   * @param vel 电机速度

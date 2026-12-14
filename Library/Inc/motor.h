@@ -63,12 +63,12 @@
 
 /**
   * @brief                  适用M3508、M2006、GM6020、DM3519
-  * @param  ecd             转子编码器角
-  * @param  speed_rpm       当前转
+  * @param  ecd             转子编码器角?
+  * @param  speed_rpm       当前转??
   * @param  given_current   实际电流
   * @param  temperate       转子温度
   * @param  last_ecd        上一帧编码器角度
-  * @param  last_speed      上一帧转
+  * @param  last_speed      上一帧转?
   */
 typedef struct
 {
@@ -80,18 +80,18 @@ typedef struct
     int16_t last_ecd;
     int16_t last_speed;
 
-    /* ---- 杞?熸护娉? (鍦? CAN 涓柇鍥炶皟閲屼互 1kHz 鏇存柊) ---- */
+    /* ---- 转?滤? (? CAN 中断回调里以 1kHz 更新) ---- */
     float   speed_ma;      /* 滑动平均输出 */
-    float   speed_lp;      /* 涓?闃朵綆閫氳緭鍑?, 鎺у埗/缁熻鐢ㄨ繖涓? */
+    float   speed_lp;      /* ?阶低通输?, 控制/统计用这? */
     float   ma_buf[8];     /* 滑动平均环形缓冲 */
-    float   ma_sum;        /* 婊戝姩骞冲潎绱姞鍜? */
-    uint8_t ma_idx;        /* 鐜舰缂撳啿鍐欐寚閽? */
-    uint8_t ma_cnt;        /* 宸插～鍏呬釜鏁? */
-    uint8_t ma_win;        /* 涓婃浣跨敤鐨勭獥鍙ｉ暱搴?, 鐢ㄤ簬妫?娴嬪湪绾挎敼鍔? */
-    uint8_t lp_init;       /* 浣庨?氶娆¤皟鐢ㄦ爣蹇? */
+    float   ma_sum;        /* 滑动平均累加? */
+    uint8_t ma_idx;        /* 环形缓冲写指? */
+    uint8_t ma_cnt;        /* 已填充个? */
+    uint8_t ma_win;        /* 上次使用的窗口长?, 用于?测在线改? */
+    uint8_t lp_init;       /* 低?首次调用标? */
     uint8_t flt_init;      /* 滑动平均首次调用标志 */
 
-    /* ---- 鎺夐?熷嘲鍊? (1kHz 涓柇閲岀淮鎶?, 浠诲姟璇诲悗娓呴浂) ---- */
+    /* ---- 掉?峰? (1kHz 中断里维?, 任务读后清零) ---- */
     float   speed_dip_peak;
 }motor_measure_DJ_t;
 
@@ -120,7 +120,7 @@ typedef struct
 }motor_measure_DM_t;
 
 /**
-  * @brief                          电机报文结构
+  * @brief                          电机报文结构?
   * @param Chassis_motor_measure    底盘电机报文
   * @param Pit_motor_measure        PIT电机报文
   * @param Yaw_motor_measure        Yaw电机报文
