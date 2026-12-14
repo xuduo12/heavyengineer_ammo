@@ -30,9 +30,9 @@ float uint_to_float(int x_int , float x_min , float x_max , int bits)
 
 /**
   * @brief          can发数?
-  * @param hcan     can浣嶏紙&hcan1/&hcan2锛?
+  * @param hcan     can位（&hcan1/&hcan2
   * @param id       can id
-  * @param data     鍙戦?佹暟鎹?
+  * @param data     发送数据
   * @param len      数据长度
   * @return         none 
   */
@@ -165,7 +165,7 @@ void DJ_motor_fbdata(motor_measure_DJ_t *motor , uint8_t *rx_data)
 /**
   * @brief          3508/2006电流??
   * @param hcan     &hcan1 / &hcan2
-  * @param motor_id 鍙戦?乮d
+  * @param motor_id 发送ID
   * @param motor1   电机1电流
   * @param motor2   电机2电流
   * @param motor3   电机3电流
@@ -192,7 +192,7 @@ void DJ_124_ctrl(CAN_HandleTypeDef* hcan , uint16_t motor_id , int16_t motor1 , 
 /**
   * @brief 3508/2006速度?
   * @param hcan &hcan1 / &hcan2
-  * @param motor_id 鍙戦?両D
+  * @param motor_id 发送ID
   * @param pid_vel pid参数结构?
   * @param motor_measure 电机反馈数据
   * @param vel1 电机1转??
@@ -223,7 +223,7 @@ void DJ_124_ctrl_vel(CAN_HandleTypeDef* hcan , uint16_t motor_id , pid_type_def 
  /**
   * @brief 3508/2006位置?
   * @param hcan &hcan1 / &hcan2
-  * @param motor_id 鍙戦?両D
+  * @param motor_id 发送ID
   * @param pid_vel pid参数结构?
   * @param motor_measure 电机反馈数据
   * @param pos1 电机1位置
