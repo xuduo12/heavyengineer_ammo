@@ -19,8 +19,8 @@ extern data_c2g_chassis_t data_c2g_chassis;
 extern data_ins_t data_ins;
 extern VT13_data_rc_t VT13_data_rc;
 
-extern float ammo_speed_lpf[6];   /* Ammo.c é‡Œæ»‘åŠ¨å¹³å‡æ»¤æ³¢åçš„è½¬é€? */
-/* Ammo.c é‡Œæ‰“å¼¹æ‰é€Ÿè®°å½•ï¼ˆæ¯å‘æ›´æ–°ä¸?æ¬¡ï¼‰ */
+extern float ammo_speed_lpf[6];   /* Ammo.c é–²å±¾ç²¦é”ã„¥é’©é§å›¨æŠ¤å¨‰ãˆ æ‚—é¨å‹®æµ†é–«? */
+/* Ammo.c é–²å±¾å¢¦å¯®è§„å¸€é–«ç†»î†‡è¤°æ›ªç´™å§£å¿“å½‚é‡å­˜æŸŠæ¶“?å¨†â˜…ç´š */
 extern float    ammo_dip_peak[6];
 extern float    ammo_dip_max[6];
 extern uint16_t ammo_drop_count;
@@ -34,7 +34,7 @@ data_rc_t data_rc;
 extern CAN_HandleTypeDef hcan1;
 extern CAN_HandleTypeDef hcan2;
 
-/* ÈÎÎñÖÜÆÚ: Í³Ò» 1ms »ù×¼, Ã¿ DATA_TICK_DIV ÅÄÖ´ĞĞÒ»´Î(200Hz) */
+/* ä»»åŠ¡å‘¨æœŸ: ç»Ÿä¸€ 1ms åŸºå‡†, æ¯ DATA_TICK_DIV æ‹æ‰§è¡Œä¸€æ¬¡(200Hz) */
 #define DATA_TICK_DIV   5
 
 void Data_Task(void const * argument)
@@ -44,7 +44,7 @@ void Data_Task(void const * argument)
     data_rc.RC_ctrl = get_remote_control_point();
     VT13_data_rc.VT13_ctrl = &VT13_rc_ctrl;
 
-    /* Í³Ò» 1ms »ù×¼ + ·ÖÆµ: Ã¿ DATA_TICK_DIV ÅÄÖ´ĞĞÒ»´Î(200Hz) */
+    /* ç»Ÿä¸€ 1ms åŸºå‡† + åˆ†é¢‘: æ¯ DATA_TICK_DIV æ‹æ‰§è¡Œä¸€æ¬¡(200Hz) */
     uint8_t tick_div = 0;
 
     while (1)
@@ -56,17 +56,17 @@ void Data_Task(void const * argument)
         }
         tick_div = 0;
 
-        referee_unpack_fifo_data();   /* ½âÎö²ÃÅĞÏµÍ³ 0310/0311 µÈÖ¡ */
+        referee_unpack_fifo_data();   /* è§£æè£åˆ¤ç³»ç»Ÿ 0310/0311 ç­‰å¸§ */
         rc_read_data(&data_rc);
         VT13_read_data(&VT13_data_rc);
 
-        /* °å¼äÍ¨ĞÅÊÕ·¢Î¬»¤: ÍÆ½ø·ÖÆ¬ÖØ×é¡¢·¢ĞÄÌø(0x501)¡¢Çı¶¯·¢ËÍ¶ÓÁĞ¡£
-         * ±ØĞëÃ¿ÖÜÆÚµ÷ÓÃ, ·ñÔòµ×ÅÌÊÕ²»µ½ÔÆÌ¨ĞÄÌø, 0x511 Ò²·¢²»³öÈ¥¡£ */
+        /* æ¿é—´é€šä¿¡æ”¶å‘ç»´æŠ¤: æ¨è¿›åˆ†ç‰‡é‡ç»„ã€å‘å¿ƒè·³(0x501)ã€é©±åŠ¨å‘é€é˜Ÿåˆ—ã€‚
+         * å¿…é¡»æ¯å‘¨æœŸè°ƒç”¨, å¦åˆ™åº•ç›˜æ”¶ä¸åˆ°äº‘å°å¿ƒè·³, 0x511 ä¹Ÿå‘ä¸å‡ºå»ã€‚ */
         Link_Service(HAL_GetTick());
-        /* ÊÕ 0x510 ÃüÁî + ·¢ 0x511 ·´À¡(ÄÚ²¿ÒÑµ÷ÓÃ build_feedback) */
+        /* æ”¶ 0x510 å‘½ä»¤ + å‘ 0x511 åé¦ˆ(å†…éƒ¨å·²è°ƒç”¨ build_feedback) */
         Link_Update(HAL_GetTick());
 
-        osDelay(1);   /* 1ms »ù×¼, ÓÉ tick_div ·ÖÆµµ½ 5ms */
+        osDelay(1);   /* 1ms åŸºå‡†, ç”± tick_div åˆ†é¢‘åˆ° 5ms */
     }
 }
 
