@@ -40,6 +40,7 @@ void Data_Task(void const * argument)
 {
     referee_Init();
     Link_Init();
+    miniPC_Init();                /* 自瞄上位机: USART1 接收 */
     data_rc.RC_ctrl = get_remote_control_point();
     VT13_data_rc.VT13_ctrl = &VT13_rc_ctrl;
 
@@ -56,6 +57,7 @@ void Data_Task(void const * argument)
         tick_div = 0;
 
         referee_unpack_fifo_data();   /* 解析裁判系统 0310/0311 等帧 */
+        miniPC_PollTask();            /* 自瞄: 处理 USART1 收到的目标帧 */
         rc_read_data(&data_rc);
         VT13_read_data(&VT13_data_rc);
 

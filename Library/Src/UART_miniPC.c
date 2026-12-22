@@ -1,187 +1,181 @@
+/**
+  * @file    UART_miniPC.c
+  * @brief   自瞄上位机通信（USART1 接收）
+  *
+  * 协议见 UART_miniPC.h。接收走 USART1 的 DMA 双缓冲 + 空闲中断：
+  *   USART1_IRQHandler 只搬运缓冲区、置标志；
+  *   真正的扫帧解析放在任务里的 miniPC_PollTask() 做，
+  *   这样即使上位机一帧都不发，也不会有任何阻塞。
+  */
 #include "UART_miniPC.h"
+#include <string.h>
 
-fifo_s_t uart_miniPC_fifo;
+data_miniPC_aim_t data_miniPC_aim = {0};
+
 uint8_t usart1_buf[2][UART_RX_BUF_LENGHT];
 uint8_t usart1_send_buf[2][UART_TX_BUF_LENGHT];
-uint8_t uart_miniPC_fifo_buf[UART_MINIPC_FIFO_BUF_LENGTH];
-data_miniPC_nav_t data_miniPC_nav = {0};
-data_miniPC_aim_t data_miniPC_aim = {0};
-data_miniPC_aim_send_t data_miniPC_aim_send = {0};
-data_miniPC_aim_send_t data_miniPC_nav_send = {0};
-unpack_data_t uart_miniPC_unpack_obj = {0};
+
+/* 接收缓冲区就绪标志（中断置位，任务清除） */
+static volatile uint8_t miniPC_rx_ready[2] = {0, 0};
+static uint32_t miniPC_last_poll_ms = 0;
 
 extern UART_HandleTypeDef huart1;
 extern DMA_HandleTypeDef hdma_usart1_rx;
 extern DMA_HandleTypeDef hdma_usart1_tx;
 
-extern uint8_t usart6_buf[2][UART_RX_BUF_LENGHT];
-extern UART_HandleTypeDef huart6;
-extern DMA_HandleTypeDef hdma_usart6_rx;
-extern DMA_HandleTypeDef hdma_usart6_tx;
+static uint16_t get_u16(const uint8_t *p)
+{
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
 
-uint8_t tx[9] = {0};
-uint8_t mode = 0;
-
+/**
+  * @brief 初始化自瞄串口（USART1 接收）
+  * @note  在 Data_Task 开头调用一次即可。
+  */
 void miniPC_Init(void)
 {
     uart_miniPC_Init(usart1_buf[0], usart1_buf[1], UART_RX_BUF_LENGHT);
-    // uart_miniPC_send_Init(usart1_send_buf[0], usart1_send_buf[1], UART_TX_BUF_LENGHT);
-    fifo_s_init(&uart_miniPC_fifo, uart_miniPC_fifo_buf, UART_MINIPC_FIFO_BUF_LENGTH);
 }
 
 void uart_miniPC_Init(uint8_t *rx1_buf, uint8_t *rx2_buf, uint16_t dma_buf_num)
 {
-    // enable the DMA transfer for the receiver and tramsmit request
-    // 使能DMA串口接收和发送
+    /* 使能 DMA 收/发请求 + 空闲中断 */
     SET_BIT(huart1.Instance->CR3, USART_CR3_DMAR);
     SET_BIT(huart1.Instance->CR3, USART_CR3_DMAT);
-    // enalbe idle interrupt
-    // 使能空闲中断
-    __HAL_UART_ENABLE_IT(&huart1, UART_IT_IDLE); // 开启中断
-    // disable DMA
-    // 失效DMA
-    __HAL_DMA_DISABLE(&hdma_usart1_rx);
+    __HAL_UART_ENABLE_IT(&huart1, UART_IT_IDLE);
 
-    while (hdma_usart1_rx.Instance->CR & DMA_SxCR_EN) // 使能双缓冲区
-    {
+    __HAL_DMA_DISABLE(&hdma_usart1_rx);
+    while (hdma_usart1_rx.Instance->CR & DMA_SxCR_EN)
         __HAL_DMA_DISABLE(&hdma_usart1_rx);
-    }
 
     __HAL_DMA_CLEAR_FLAG(&hdma_usart1_rx, DMA_LISR_TCIF1);
 
     hdma_usart1_rx.Instance->PAR = (uint32_t)&(USART1->DR);
-    // memory buffer 1
-    // 内存缓冲区1
-    hdma_usart1_rx.Instance->M0AR = (uint32_t)(rx1_buf); // 设备初始缓冲区，数据存到指定内存区域，地址换为32位指针
-    // memory buffer 2
-    // 内存缓冲区2
-    hdma_usart1_rx.Instance->M1AR = (uint32_t)(rx2_buf); // 设备备用缓冲区
-    // data length
-    // 数据长度
+    hdma_usart1_rx.Instance->M0AR = (uint32_t)(rx1_buf);
+    hdma_usart1_rx.Instance->M1AR = (uint32_t)(rx2_buf);
     __HAL_DMA_SET_COUNTER(&hdma_usart1_rx, dma_buf_num);
-
-    // enable double memory buffer
-    // 使能双缓冲区
-    SET_BIT(hdma_usart1_rx.Instance->CR, DMA_SxCR_DBM); // 启用双缓冲模式
-
-    // enable DMA
-    // 使能DMA
+    SET_BIT(hdma_usart1_rx.Instance->CR, DMA_SxCR_DBM); /* 双缓冲 */
     __HAL_DMA_ENABLE(&hdma_usart1_rx);
 
-    // disable DMA
-    // 失效DMA
     __HAL_DMA_DISABLE(&hdma_usart1_tx);
-
     while (hdma_usart1_tx.Instance->CR & DMA_SxCR_EN)
-    {
         __HAL_DMA_DISABLE(&hdma_usart1_tx);
-    }
-
-    hdma_usart1_tx.Instance->PAR = (uint32_t)&(USART1->DR); // DR数据寄存器，外设地址
+    hdma_usart1_tx.Instance->PAR = (uint32_t)&(USART1->DR);
 }
 
-void uart_miniPC_nav_read_data(uint8_t *frame)
+/**
+  * @brief 解析一帧自瞄目标（CMD=0x01，14 字节，帧头帧尾定界）
+  * @param f 指向帧头（0xAA）的指针
+  * @retval 1=解析成功  0=帧不合法
+  * @note  yaw/pitch 单位 0.01°，这里做回绕与限位，和自瞄工程一致。
+  */
+static uint8_t miniPC_parse_target(const uint8_t *f)
 {
-    memcpy(&data_miniPC_nav, frame, sizeof(data_miniPC_nav_t));
+    if (f[UART_MINIPC_TAIL_OFF] != UART_MINIPC_TAIL)
+        return 0;
+    if (f[4] != UART_MINIPC_PAYLOAD_LEN)
+        return 0;
+
+    data_miniPC_aim.yaw_abs = (int16_t)get_u16(&f[5]);
+    data_miniPC_aim.pitch_abs = (int16_t)get_u16(&f[7]);
+    data_miniPC_aim.fire = f[9];
+    data_miniPC_aim.flags = f[10];
+    data_miniPC_aim.rx_ms = HAL_GetTick();
+    data_miniPC_aim.valid = 1;
+
+    /* yaw: ±180 回绕后限位 ±90；pitch: 限位 -30..45 */
+    while (data_miniPC_aim.yaw_abs > 18000)
+        data_miniPC_aim.yaw_abs -= 36000;
+    while (data_miniPC_aim.yaw_abs < -18000)
+        data_miniPC_aim.yaw_abs += 36000;
+    if (data_miniPC_aim.yaw_abs > UART_MINIPC_YAW_LIMIT)
+        data_miniPC_aim.yaw_abs = UART_MINIPC_YAW_LIMIT;
+    if (data_miniPC_aim.yaw_abs < -UART_MINIPC_YAW_LIMIT)
+        data_miniPC_aim.yaw_abs = -UART_MINIPC_YAW_LIMIT;
+    if (data_miniPC_aim.pitch_abs > UART_MINIPC_PITCH_MAX)
+        data_miniPC_aim.pitch_abs = UART_MINIPC_PITCH_MAX;
+    if (data_miniPC_aim.pitch_abs < UART_MINIPC_PITCH_MIN)
+        data_miniPC_aim.pitch_abs = UART_MINIPC_PITCH_MIN;
+
+    return 1;
 }
 
-void uart_miniPC_aim_read_data(uint8_t *frame)
-{
-    memcpy(&data_miniPC_aim, frame, sizeof(data_miniPC_aim_t));
-
-//    while (data_miniPC_aim.aim_yaw > 18000)
-//    {
-//        data_miniPC_aim.aim_yaw -= 36000;
-//    }
-//    while (data_miniPC_aim.aim_yaw < -18000)
-//    {
-//        data_miniPC_aim.aim_yaw += 36000;
-//    }
-
-//    while (data_miniPC_aim.aim_pitch > 18000)
-//    {
-//        data_miniPC_aim.aim_pitch -= 36000;
-//    }
-//    while (data_miniPC_aim.aim_pitch < -18000)
-//    {
-//        data_miniPC_aim.aim_pitch += 36000;
-//    }
-
-//    data_miniPC_aim.aim_yaw = data_miniPC_aim.aim_yaw * 22.756 / 100;
-//    data_miniPC_aim.aim_pitch = data_miniPC_aim.aim_pitch * 22.765 / 100;
-}
-
+/**
+  * @brief 在接收缓冲里扫出完整帧并解析
+  * @param n 缓冲区编号（0 或 1）
+  * @note  滑窗找 AA 55 帧头，再校验尾部与长度；不合法的继续往后扫。
+  */
 void uart_miniPC_unpack_data(int n)
 {
-    for (int i = 0; i < sizeof(data_miniPC_nav); i++)
+    for (int i = 0; i + UART_MINIPC_FRAME_LEN <= (int)UART_RX_BUF_LENGHT; i++)
     {
-        if (i + sizeof(data_miniPC_aim) < UART_RX_BUF_LENGHT)
+        if (usart1_buf[n][i] != UART_MINIPC_HEAD0 ||
+            usart1_buf[n][i + 1] != UART_MINIPC_HEAD1)
+            continue;
+
+        if (usart1_buf[n][i + 2] == UART_MINIPC_CMD_TARGET)
         {
-            if (usart1_buf[n][i] == NAV_HEADER_SOF && usart1_buf[n][i + sizeof(data_miniPC_nav) - 1] == NAV_HEADER_EOF)
+            if (miniPC_parse_target(&usart1_buf[n][i]))
             {
-                uart_miniPC_nav_read_data(usart1_buf[0]);
-                mode = 0;
-            }
-            
-            if (usart1_buf[n][i] == AIM_HEADER_SOF && usart1_buf[n][i + sizeof(data_miniPC_aim) - 1] == AIM_HEADER_EOF)
-            {
-                uart_miniPC_aim_read_data(usart1_buf[0]);
-                mode = 1;
+                i += UART_MINIPC_FRAME_LEN - 1; /* 跳到这一帧之后 */
             }
         }
     }
 }
 
-void uart_miniPC_send_data(void)
+uint8_t miniPC_target_online(uint32_t now_ms)
 {
-    if (mode == 1)
-    {
-        HAL_UART_Transmit_DMA(&huart1, (uint8_t *)&data_miniPC_aim_send, 8); // 首次调用dma发送，后续因为会触发传输完成中断，因而无需再次调用
-    }
-    else if (mode == 0)
-    {
-			HAL_UART_Transmit_DMA(&huart1, (uint8_t *)&data_miniPC_nav_send, 28);///报错不一定正常
-    }
+    if (!data_miniPC_aim.valid)
+        return 0;
+    return ((uint32_t)(now_ms - data_miniPC_aim.rx_ms) <= UART_MINIPC_WATCHDOG_MS) ? 1 : 0;
 }
 
+/**
+  * @brief 任务里周期调用：处理收到的缓冲
+  * @note  放在 Data_Task 的循环里（和 referee_unpack_fifo_data 一起）。
+  */
+void miniPC_PollTask(void)
+{
+    if (miniPC_rx_ready[0])
+    {
+        miniPC_rx_ready[0] = 0;
+        uart_miniPC_unpack_data(0);
+    }
+    if (miniPC_rx_ready[1])
+    {
+        miniPC_rx_ready[1] = 0;
+        uart_miniPC_unpack_data(1);
+    }
+    miniPC_last_poll_ms = HAL_GetTick();
+}
+
+/**
+  * @brief USART1 中断：空闲中断里切换 DMA 缓冲区并置标志
+  * @note  只搬运，不解析。解析在 miniPC_PollTask 里做。
+  */
 void USART1_IRQHandler(void)
 {
-    static volatile uint8_t res;
     HAL_UART_IRQHandler(&huart1);
+
     if (USART1->SR & UART_FLAG_IDLE)
     {
         __HAL_UART_CLEAR_PEFLAG(&huart1);
 
-        static uint16_t this_time_rx_len = 0;
-
-        if ((huart1.hdmarx->Instance->CR & DMA_SxCR_CT) == RESET) // 如果是缓冲区0
+        if ((huart1.hdmarx->Instance->CR & DMA_SxCR_CT) == RESET)
         {
-            __HAL_DMA_DISABLE(huart1.hdmarx);                                             // 失能dma
-            __HAL_DMA_SET_COUNTER(huart1.hdmarx, UART_RX_BUF_LENGHT);                     // 原本存储空间
-            huart1.hdmarx->Instance->CR |= DMA_SxCR_CT;                                   // 将缓冲区变成1
-            __HAL_DMA_ENABLE(huart1.hdmarx);                                              // 使能dma
-            uart_miniPC_unpack_data(0);
+            __HAL_DMA_DISABLE(huart1.hdmarx);
+            __HAL_DMA_SET_COUNTER(huart1.hdmarx, UART_RX_BUF_LENGHT);
+            huart1.hdmarx->Instance->CR |= DMA_SxCR_CT;
+            __HAL_DMA_ENABLE(huart1.hdmarx);
+            miniPC_rx_ready[0] = 1;
         }
-
-        else // 如果是缓冲区1
+        else
         {
-            __HAL_DMA_DISABLE(huart1.hdmarx);                                             // 失能dma
-            __HAL_DMA_SET_COUNTER(huart1.hdmarx, UART_RX_BUF_LENGHT);                     // 原本存储空间
-            huart1.hdmarx->Instance->CR &= ~(DMA_SxCR_CT);                                // 将缓冲区变成0
-            __HAL_DMA_ENABLE(huart1.hdmarx);                                              // 使能dma
-            uart_miniPC_unpack_data(1);      
-        }
-        if (this_time_rx_len > 0)
-        {
-            uart_miniPC_send_data();
+            __HAL_DMA_DISABLE(huart1.hdmarx);
+            __HAL_DMA_SET_COUNTER(huart1.hdmarx, UART_RX_BUF_LENGHT);
+            huart1.hdmarx->Instance->CR &= ~(DMA_SxCR_CT);
+            __HAL_DMA_ENABLE(huart1.hdmarx);
+            miniPC_rx_ready[1] = 1;
         }
     }
-}
-
-int float_2_uint(float x, float x_min, float x_max, int bits)
-{
-    /* Converts a float to an unsigned int, given range and number of bits */
-    float span = x_max - x_min;
-    float offset = x_min;
-    return (int)((x - offset) * ((float)((1 << bits) - 1)) / span);
 }
