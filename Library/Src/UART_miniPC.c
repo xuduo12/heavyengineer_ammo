@@ -28,6 +28,16 @@ static uint16_t get_u16(const uint8_t *p)
     return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
 }
 
+/** @brief 读 32 位小端 IEEE-754 float（自瞄目标角用）。 */
+static float get_f32(const uint8_t *p)
+{
+    uint32_t u = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+                 ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    float f;
+    memcpy(&f, &u, 4);
+    return f;
+}
+
 /**
   * @brief 初始化自瞄串口（USART1 接收）
   * @note  在 Data_Task 开头调用一次即可。
@@ -67,7 +77,8 @@ void uart_miniPC_Init(uint8_t *rx1_buf, uint8_t *rx2_buf, uint16_t dma_buf_num)
   * @brief 解析一帧自瞄目标（CMD=0x01，14 字节，帧头帧尾定界）
   * @param f 指向帧头（0xAA）的指针
   * @retval 1=解析成功  0=帧不合法
-  * @note  yaw/pitch 单位 0.01°，这里做回绕与限位，和自瞄工程一致。
+  * @note  yaw/pitch 单位**弧度**（自瞄侧新协议），float32 小端。
+  *        不做 0.01° 换算；只做限位（yaw ±90°、pitch -30..45°）。
   */
 static uint8_t miniPC_parse_target(const uint8_t *f)
 {
@@ -76,19 +87,15 @@ static uint8_t miniPC_parse_target(const uint8_t *f)
     if (f[4] != UART_MINIPC_PAYLOAD_LEN)
         return 0;
 
-    data_miniPC_aim.yaw_abs = (int16_t)get_u16(&f[5]);
-    data_miniPC_aim.pitch_abs = (int16_t)get_u16(&f[7]);
-    data_miniPC_aim.fire = f[9];
-    data_miniPC_aim.flags = f[10];
+    data_miniPC_aim.yaw_abs = get_f32(&f[5]);
+    data_miniPC_aim.pitch_abs = get_f32(&f[9]);
+    data_miniPC_aim.fire = f[13];      /* 占位：见下方布局说明 */
+    data_miniPC_aim.flags = 0;
     data_miniPC_aim.rx_ms = HAL_GetTick();
     data_miniPC_aim.valid = 1;
     data_miniPC_aim.frame_seq++;   /* 控制层据此识别"新帧" */
 
-    /* yaw: ±180 回绕后限位 ±90；pitch: 限位 -30..45 */
-    while (data_miniPC_aim.yaw_abs > 18000)
-        data_miniPC_aim.yaw_abs -= 36000;
-    while (data_miniPC_aim.yaw_abs < -18000)
-        data_miniPC_aim.yaw_abs += 36000;
+    /* 限位（弧度）：yaw ±90°，pitch -30..45° */
     if (data_miniPC_aim.yaw_abs > UART_MINIPC_YAW_LIMIT)
         data_miniPC_aim.yaw_abs = UART_MINIPC_YAW_LIMIT;
     if (data_miniPC_aim.yaw_abs < -UART_MINIPC_YAW_LIMIT)

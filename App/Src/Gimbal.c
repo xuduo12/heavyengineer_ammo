@@ -195,12 +195,16 @@ void Gimbal_Task(void const * argument)
         uint8_t status = VT13_data_rc.status_gimbal;
         float   pos1   = data_motor.Pit_motor_measure[1].pos;   /* 0x2 位置 */
 
-        /* ---- 进入 BACK 的瞬间: 记录电机基准, 摇杆偏移量清零 ---- */
-        if (gimbal_mode == GIMBAL_MODE_BACK && prev_mode != GIMBAL_MODE_BACK)
-        {
-            back_pos0 = data_motor.Pit_motor_measure[0].pos;
-            VT13_data_rc.angle_pitch = 0.0f;
-        }
+        /* ---- 进入 BACK 的瞬间: 记录电机基准, 摇杆偏移量清零 ----
+         * 注：BACK 的手动摇杆控制已换成自瞄（见 case GIMBAL_MODE_BACK 里
+         * 被注释掉的旧代码）。back_pos0 只有那段旧代码在用，所以这里
+         * 也一起注释掉，否则会触发"set but not used"告警。
+         * 以后要恢复手动控制，把这段和 case 里那段注释一起解开即可。 */
+        // if (gimbal_mode == GIMBAL_MODE_BACK && prev_mode != GIMBAL_MODE_BACK)
+        // {
+        //     back_pos0 = data_motor.Pit_motor_measure[0].pos;
+        //     VT13_data_rc.angle_pitch = 0.0f;
+        // }
 
         prev_mode = gimbal_mode;
 
