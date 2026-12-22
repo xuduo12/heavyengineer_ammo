@@ -3,6 +3,7 @@
 #include "remote_control.h"
 #include "VT13_rc_ctrl.h"
 #include "UART_miniPC.h"
+#include "Gimbal.h"      /* 提供 GIMBAL_USE_AIM 开关 */
 #include "c2c.h"
 #include "dm_imu.h"
 #include "usart.h"
@@ -40,7 +41,9 @@ void Data_Task(void const * argument)
 {
     referee_Init();
     Link_Init();
-    miniPC_Init();                /* 自瞄上位机: USART1 接收 */
+#if GIMBAL_USE_AIM
+    miniPC_Init();                /* 自瞄上位机: USART1 接收（GIMBAL_USE_AIM=1 时才有） */
+#endif
     data_rc.RC_ctrl = get_remote_control_point();
     VT13_data_rc.VT13_ctrl = &VT13_rc_ctrl;
 
@@ -57,7 +60,9 @@ void Data_Task(void const * argument)
         tick_div = 0;
 
         referee_unpack_fifo_data();   /* 解析裁判系统 0310/0311 等帧 */
+#if GIMBAL_USE_AIM
         miniPC_PollTask();            /* 自瞄: 处理 USART1 收到的目标帧 */
+#endif
         rc_read_data(&data_rc);
         VT13_read_data(&VT13_data_rc);
 
