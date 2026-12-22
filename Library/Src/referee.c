@@ -238,6 +238,9 @@ void referee_read_data(uint8_t *frame)
         break;
     case 0x0311:
         memcpy(&data_referee.custom_to_robot, frame + index, sizeof(custom_robot_data_t));
+        /* 收到就顺手把 ASCII 数字解析成数值，上层直接读 custom_to_robot_values[]
+         * 即可（不用自己再解析一遍）。 */
+        referee_custom_update();
         break;
     default:
         break;
@@ -332,38 +335,38 @@ void uart6_dma_Init(uint8_t *rx1_buf, uint8_t *rx2_buf, uint16_t dma_buf_num)
  * 终端下发的是 ASCII 数字字符，不是二进制。每 1 个字符就是一个字段：
  *   '0'..'9' -> 数值 0..9
  *
- * 例如终端发 "111111111122200222200393300000"（30 个字符）
- *   -> 解析成 30 个 0~9 的数字。
+ * 数组长度固定 60（与 data[60] 一一对应）。终端现在只发 30 个字符，
+ * 所以后面的位置按 0 填充；等终端改成发 60 字节后自动就满了。
  *
+ * 一次转完并缓存，供上层反复读取（不必自己再解析一遍）。
  * 不修改 data_referee.custom_to_robot 本身，原始字节始终可查。
  * ========================================================================== */
 
-uint16_t referee_custom_to_u32(uint32_t *out, uint16_t max_count)
+/** custom_to_robot 解析结果（长度固定 60，与 data[60] 一一对应） */
+uint32_t custom_to_robot_values[CUSTOM_TO_ROBOT_MAX_VALUES];
+
+void referee_custom_to_u32(uint32_t *out, uint16_t max_count)
 {
     const uint8_t *p = data_referee.custom_to_robot.data;
-    uint16_t n = 0;          /* 已解析出的数值个数 */
 
-    if (!out || max_count == 0)
-        return 0;
+    if (!out)
+        return;
 
-    for (uint16_t i = 0; i < sizeof(data_referee.custom_to_robot.data) && n < max_count; i++)
+    /* 先整体清零：终端没发到（或发了但位置空着）的地方就是 0 */
+    for (uint16_t i = 0; i < max_count; i++)
+        out[i] = 0;
+
+    for (uint16_t i = 0; i < max_count && i < sizeof(data_referee.custom_to_robot.data); i++)
     {
-        /* ---- 每 1 个字符是一个字段 ----
-         * '0'..'9' 直接转成 0..9；
-         * 非数字字符（末尾 0 填充、分隔符）按 0 处理，但不再往下算。 */
+        /* 每 1 个字符是一个字段：'0'..'9' -> 0..9，其它（末尾 0 填充）保持 0 */
         if (p[i] >= '0' && p[i] <= '9')
-        {
-            out[n] = (uint32_t)(p[i] - '0');
-        }
-        else
-        {
-            /* 尾部是 0 填充（data[] 未用完的部分），后面的都不用看了 */
-            break;
-        }
-        n++;
+            out[i] = (uint32_t)(p[i] - '0');
     }
+}
 
-    return n;
+void referee_custom_update(void)
+{
+    referee_custom_to_u32(custom_to_robot_values, CUSTOM_TO_ROBOT_MAX_VALUES);
 }
 
 uint8_t referee_custom_raw(uint8_t index)
