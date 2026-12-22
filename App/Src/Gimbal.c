@@ -88,18 +88,28 @@ static float yaw_pos0    = 0.0f;    /* 零点对应的电机位置(弧度) */
 static uint8_t yaw_inited = 0;      /* 是否已记录零点 */
 
 /**
-  * @brief 更新 Yaw 轴目标位置并限位
-  * @retval 限位后的目标位置(弧度)
+  * @brief 确保 yaw 零点已记录
+  * @note  首次进入时以当前电机位置作为零点("正对角度")。
+  *        手动控制（Gimbal_YawTarget）和自瞄控制都要先调这个，
+  *        否则 yaw_pos0 还是 0，目标位置会算错。
   */
-static float Gimbal_YawTarget(void)
+static void Gimbal_YawZeroInit(void)
 {
-    /* 首次进入时以当前电机位置作为零点("正对角度") */
     if (!yaw_inited)
     {
         yaw_pos0    = data_motor.Pit_motor_measure[2].pos;
         yaw_inited  = 1;
         VT13_data_rc.angle_yaw = 0.0f;
     }
+}
+
+/**
+  * @brief 更新 Yaw 轴目标位置并限位
+  * @retval 限位后的目标位置(弧度)
+  */
+static float Gimbal_YawTarget(void)
+{
+    Gimbal_YawZeroInit();
 
     /* 度 -> 弧度, 叠加到零点上 */
     float target = yaw_pos0 + VT13_data_rc.angle_yaw * DEG2RAD;
@@ -125,38 +135,26 @@ static float Gimbal_YawTarget(void)
  * 自瞄协议的角度单位是 0.01°，而本工程的电机位置是弧度，
  * 所以这里把目标角换算成弧度，再直接交给 MIT 控制。
  *
- * 自瞄目标角是"绝对角（0=正前方）"，而电机位置是零位相对的编码器角。
- * 这里用：目标电机位置 = 当前电机位置 + (目标角 - 当前角) 的最短差值
- * → 等价于把自瞄的绝对角当作电机位置的增量。
+ * yaw 的目标位置 = yaw_pos0 + 自瞄角度（弧度）
+ *   —— 自瞄角是"相对零点的偏移"，和 Gimbal_YawTarget 里 angle_yaw 是同一个
+ *      参考系，所以要加在同一个零点 yaw_pos0 上（而不是直接当初对位置）。
+ *
+ * pitch 没有零点变量，直接以编码器位置为目标（限位由调用方做）。
  * yaw 用 0x3（Pit_motor_measure[2]），pitch 用 0x1/0x2。
  * ========================================================================== */
 
-/** @brief 自瞄 yaw 目标（弧度），由 0.01° 换算。 */
-static float Gimbal_AimYaw(float cur_yaw_pos)
+/** @brief 自瞄 yaw 目标（弧度）：yaw_pos0 + 自瞄角。 */
+static float Gimbal_AimYaw(void)
 {
-    /* 0.01° -> 弧度 */
-    float aim_deg = (float)data_miniPC_aim.yaw_abs * 0.01f;
-    /* 当前角度（把电机位置换算成度），用于算最短差值 */
-    float cur_deg = cur_yaw_pos * RAD2DEG;
-
-    float err = aim_deg - cur_deg;
-    while (err > 180.0f) err -= 360.0f;
-    while (err < -180.0f) err += 360.0f;
-
-    return cur_yaw_pos + err * DEG2RAD;
+    Gimbal_YawZeroInit();                     /* 保证 yaw_pos0 有效 */
+    float aim_rad = (float)data_miniPC_aim.yaw_abs * 0.01f * DEG2RAD;
+    return yaw_pos0 + aim_rad;
 }
 
-/** @brief 自瞄 pitch 目标（弧度），由 0.01° 换算。 */
-static float Gimbal_AimPitch(float cur_pitch_pos)
+/** @brief 自瞄 pitch 目标（弧度）：自瞄角直接换算。 */
+static float Gimbal_AimPitch(void)
 {
-    float aim_deg = (float)data_miniPC_aim.pitch_abs * 0.01f;
-    float cur_deg = cur_pitch_pos * RAD2DEG;
-
-    float err = aim_deg - cur_deg;
-    while (err > 180.0f) err -= 360.0f;
-    while (err < -180.0f) err += 360.0f;
-
-    return cur_pitch_pos + err * DEG2RAD;
+    return (float)data_miniPC_aim.pitch_abs * 0.01f * DEG2RAD;
 }
 
 /* ==========================================================================
@@ -268,7 +266,7 @@ void Gimbal_Task(void const * argument)
                 {
                     float aim_pitch = data_motor.Pit_motor_measure[0].pos; /* 默认保持当前位置 */
                     if (aim_online)
-                        aim_pitch = Gimbal_AimPitch(data_motor.Pit_motor_measure[0].pos);
+                        aim_pitch = Gimbal_AimPitch();
                     /* 限位到 BACK 的机械范围内 */
                     if (aim_pitch > PITCH_POS_MAX) aim_pitch = PITCH_POS_MAX;
                     else if (aim_pitch < PITCH_POS_MIN) aim_pitch = PITCH_POS_MIN;
@@ -281,7 +279,7 @@ void Gimbal_Task(void const * argument)
                 {
                     float aim_yaw = data_motor.Pit_motor_measure[2].pos; /* 默认保持当前位置 */
                     if (aim_online)
-                        aim_yaw = Gimbal_AimYaw(data_motor.Pit_motor_measure[2].pos);
+                        aim_yaw = Gimbal_AimYaw();
                     /* 限位到 yaw 的机械范围内 */
                     if (aim_yaw > YAW_POS_MAX) aim_yaw = YAW_POS_MAX;
                     else if (aim_yaw < YAW_POS_MIN) aim_yaw = YAW_POS_MIN;
