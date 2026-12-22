@@ -1,4 +1,4 @@
-
+﻿
 #ifndef GIMBAL_H
 #define GIMBAL_H
 #include "main.h"
@@ -42,6 +42,6 @@ extern gimbal_mode_e gimbal_mode;
  *   - Gimbal.c 的 BACK 模式用哪套控制
  *   - Data.c 里要不要初始化 / 轮询 USART1 自瞄接收
  * ========================================================================== */
-#define GIMBAL_USE_AIM  1
+#define GIMBAL_USE_AIM  0
 
 #endif
