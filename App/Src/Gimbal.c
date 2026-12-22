@@ -253,7 +253,7 @@ void Gimbal_Task(void const * argument)
             {
                 /* ================= 自瞄控制（status==2 时生效） =================
                  * 用 USART1 收到的自瞄目标角（data_miniPC_aim）来驱动云台。
-                 * 目标是 0.01° 的绝对角，换算成弧度后直接交给 MIT 控制；
+                 * 自瞄角是**相对当前朝向**的偏移（0.01°）：目标位置 = 当前电机位置 + 自瞄角。
                  * yaw 用 0x3（Pit_motor_measure[2]），pitch 用 0x1。
                  * 上位机超时（miniPC_target_online 返回 0）时保持当前角度，
                  * 不会突然甩到别处。 */
@@ -265,9 +265,10 @@ void Gimbal_Task(void const * argument)
 
                 /* ---- pitch（0x1）：自瞄目标；0x2 已注释不动 ---- */
                 {
-                    float aim_pitch = data_motor.Pit_motor_measure[0].pos; /* 默认保持当前位置 */
+                    const float cur_pitch = data_motor.Pit_motor_measure[0].pos;
+                    float aim_pitch = cur_pitch; /* 默认保持当前位置 */
                     if (aim_online)
-                        aim_pitch = Gimbal_AimPitch();
+                        aim_pitch = Gimbal_AimPitch(cur_pitch);
                     /* 限位到 BACK 的机械范围内 */
                     if (aim_pitch > PITCH_POS_MAX) aim_pitch = PITCH_POS_MAX;
                     else if (aim_pitch < PITCH_POS_MIN) aim_pitch = PITCH_POS_MIN;
@@ -278,9 +279,10 @@ void Gimbal_Task(void const * argument)
 
                 /* ---- yaw（0x3）：自瞄目标 ---- */
                 {
-                    float aim_yaw = data_motor.Pit_motor_measure[2].pos; /* 默认保持当前位置 */
+                    const float cur_yaw = data_motor.Pit_motor_measure[2].pos;
+                    float aim_yaw = cur_yaw; /* 默认保持当前位置 */
                     if (aim_online)
-                        aim_yaw = Gimbal_AimYaw();
+                        aim_yaw = Gimbal_AimYaw(cur_yaw);
                     /* 限位到 yaw 的机械范围内 */
                     if (aim_yaw > YAW_POS_MAX) aim_yaw = YAW_POS_MAX;
                     else if (aim_yaw < YAW_POS_MIN) aim_yaw = YAW_POS_MIN;
