@@ -48,6 +48,24 @@
 #define UART_MINIPC_FLAG_HOST_READY  0x02
 #define UART_MINIPC_FLAG_DEBUG       0x04
 
+/* 状态帧 status 位定义（电控 -> 算法） */
+#define UART_MINIPC_ST_READY         0x01
+#define UART_MINIPC_ST_FIRING        0x02
+#define UART_MINIPC_ST_FAULT         0x04
+#define UART_MINIPC_ST_ARMED         0x08
+#define UART_MINIPC_ST_AT_TARGET     0x10
+
+/* 状态帧 fault 枚举 */
+#define UART_MINIPC_FAULT_NONE       0
+#define UART_MINIPC_FAULT_OVERCURRENT 1
+#define UART_MINIPC_FAULT_ENC_ERR    2
+#define UART_MINIPC_FAULT_TIMEOUT    3
+#define UART_MINIPC_FAULT_LIMIT      4
+#define UART_MINIPC_FAULT_OTHER      5
+
+/* 上行状态帧周期（建议 100Hz，文档也写 100Hz） */
+#define UART_MINIPC_STATE_PERIOD_MS  10
+
 /* 自瞄目标（给控制层用）
  *
  * 注意：yaw_abs / pitch_abs 是**相对角**（相对"收到这一帧时的电机位置"），
@@ -68,11 +86,26 @@ typedef struct
     uint32_t frame_seq;    /* 每收到一帧 +1，控制层据此识别"新帧" */
 } data_miniPC_aim_t;
 
+/* 上行状态帧（电控 -> 算法）的负载
+ * 弧度版：两个 float32 角度 + status/fault + mcu_ms，共 8 字节数据段。
+ *   offset 0..3 : yaw   (rad，编码器真实角)
+ *   offset 4..7 : pitch (rad，编码器真实角)
+ * 其余（status/fault/mcu_ms）放不下，见下面说明。
+ */
+typedef struct
+{
+    float    yaw;      /* rad，编码器 yaw 真实角 */
+    float    pitch;    /* rad，编码器 pitch 真实角 */
+    uint8_t  status;   /* UART_MINIPC_ST_* */
+    uint8_t  fault;    /* UART_MINIPC_FAULT_* */
+} data_miniPC_state_t;
+
 /* 接收缓冲 */
 #define UART_RX_BUF_LENGHT           40
 #define UART_TX_BUF_LENGHT           256
 
-extern data_miniPC_aim_t data_miniPC_aim;
+extern data_miniPC_aim_t   data_miniPC_aim;
+extern data_miniPC_state_t data_miniPC_state;
 
 void miniPC_Init(void);
 void miniPC_PollTask(void);
@@ -81,5 +114,14 @@ void uart_miniPC_unpack_data(int n);
 
 /* 目标帧是否在线（看门狗） */
 uint8_t miniPC_target_online(uint32_t now_ms);
+
+/**
+  * @brief 控制层填状态帧（编码器弧度真实角 + status/fault）
+  * @note  在 Gimbal 任务里每周期调用一次即可；发送由 miniPC_PollTask 按周期做。
+  */
+void miniPC_set_state(float yaw_rad, float pitch_rad, uint8_t status, uint8_t fault);
+
+/** @brief 手动发一次状态帧（一般不用调，PollTask 会按周期自动发）。 */
+void uart_miniPC_send_state(void);
 
 #endif
