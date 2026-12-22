@@ -82,6 +82,7 @@ static uint8_t miniPC_parse_target(const uint8_t *f)
     data_miniPC_aim.flags = f[10];
     data_miniPC_aim.rx_ms = HAL_GetTick();
     data_miniPC_aim.valid = 1;
+    data_miniPC_aim.frame_seq++;   /* 控制层据此识别"新帧" */
 
     /* yaw: ±180 回绕后限位 ±90；pitch: 限位 -30..45 */
     while (data_miniPC_aim.yaw_abs > 18000)

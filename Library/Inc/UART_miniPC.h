@@ -47,15 +47,23 @@
 #define UART_MINIPC_FLAG_HOST_READY  0x02
 #define UART_MINIPC_FLAG_DEBUG       0x04
 
-/* 自瞄目标（给控制层用） */
+/* 自瞄目标（给控制层用）
+ *
+ * 注意：yaw_abs / pitch_abs 是**相对角**（相对"收到这一帧时的电机位置"），
+ * 不是绝对角。所以控制层必须：
+ *   1. 在 frame_seq 变化时（收到新帧）记录一次基准 = 当前电机位置；
+ *   2. 之后一直用 基准 + 自瞄角 作为目标，直到下一帧到来。
+ * 否则每拍都重新加一次"当前 + 角度"会一直累加（失控）。
+ */
 typedef struct
 {
-    int16_t  yaw_abs;      /* 0.01deg，0=正前方，±180 回绕，限位 ±90 */
-    int16_t  pitch_abs;    /* 0.01deg，上正下负，限位 -30..45 */
+    int16_t  yaw_abs;      /* 0.01deg，相对角的 yaw 偏移 */
+    int16_t  pitch_abs;    /* 0.01deg，相对角的 pitch 偏移 */
     uint8_t  fire;         /* 1=请求单发 */
     uint8_t  flags;        /* UART_MINIPC_FLAG_* */
-    uint32_t rx_ms;        /* 最近一次收到合法帧的时刻 */
+    uint32_t rx_ms;        /* 最近一次收到合法帧的充刻 */
     uint8_t  valid;        /* 是否曾收到过合法帧 */
+    uint32_t frame_seq;    /* 每收到一帧 +1，控制层据此识别"新帧" */
 } data_miniPC_aim_t;
 
 /* 接收缓冲 */
