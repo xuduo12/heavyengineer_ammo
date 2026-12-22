@@ -275,9 +275,18 @@ void Gimbal_Task(void const * argument)
                 const uint8_t aim_online = miniPC_target_online(HAL_GetTick());
 
                 /* ---- 收到新帧：记录基准（当前电机位置） ---- */
+                /* ---- 收到新帧：记录基准（当前电机位置） ---- */
                 if (data_miniPC_aim.frame_seq != last_seq)
                 {
                     last_seq = data_miniPC_aim.frame_seq;
+                    base_yaw = data_motor.Pit_motor_measure[2].pos;
+                    base_pitch = data_motor.Pit_motor_measure[0].pos;
+                }
+
+                /* 离线时：基准跟着当前走（等价于"保持当前位置"），
+                 * 这样下一次上线时目标不会跳到旧基准上 */
+                if (!aim_online)
+                {
                     base_yaw = data_motor.Pit_motor_measure[2].pos;
                     base_pitch = data_motor.Pit_motor_measure[0].pos;
                 }
