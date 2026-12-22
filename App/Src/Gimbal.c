@@ -140,8 +140,10 @@ void Gimbal_Task(void const * argument)
     static float back_pos0 = 0.0f;   /* 进入 BACK 时的 0x1 电机位置(弧度) */
 
     DM_motor_enable(&hcan1, 0x1);osDelay(1);
-    // DM_motor_enable(&hcan1, 0x2);osDelay(1);
+    DM_motor_enable(&hcan1, 0x2);osDelay(1);
     DM_motor_enable(&hcan1, 0x3);osDelay(1);
+    DM_motor_zeroset(&hcan1, 0x1);osDelay(1);
+    DM_motor_zeroset(&hcan1, 0x2);osDelay(
     uint8_t tick_div = 0;
 
     while (1)
