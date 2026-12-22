@@ -2,20 +2,21 @@
   * @file    UART_miniPC.h
   * @brief   自瞄上位机通信（USART1 接收）
   *
-  * 协议取自自瞄工程 tpid（英雄自瞄通信接口 v1.2 / v1.3）：
+  * 协议取自自瞄工程 tpid（英雄自瞄通信接口 v1.2 / v1.3），
+  * **单位已按自瞄侧新协议改为弧度**：
   *
   *   帧结构：帧头 + 帧尾定界，无 CRC
   *     AA 55 | CMD(1) | SEQ(1) | LEN=8 | 数据(8) | 0xFF      整帧 14B
   *
   *   host -> MCU  CMD=0x01（20~30Hz）
-  *     yaw_abs(int16, 0.01deg, 绝对角, 0=正前方, ±180 回绕, 限位 ±90)
-  *     pitch_abs(int16, 0.01deg, 上正下负, 限位 -30..45)
-  *     fire(uint8, 单发请求)
-  *     flags(uint8, bit0=request_arm bit1=host_ready bit2=debug)
+  *     yaw   (float32, rad, 相对角)
+  *     pitch (float32, rad, 相对角)
+  *     fire  (uint8, 单发请求)
+  *     flags (uint8, bit0=request_arm bit1=host_ready bit2=debug)
   *     reserved(2B, 0)
   *
-  * 本工程只用到"接收目标帧 → 解析出 yaw/pitch 目标角"。
-  * 反发的状态帧（CMD=0x81）保留在代码里但默认不启用。
+  * 说明：原 tpid 协议里这两个字段是 int16 的 0.01°；自瞄侧会改成弧度发，
+  * 所以这里直接按 float32 弧度解析，不再做 0.01° 换算。
   */
 #ifndef UART_MINIPC
 #define UART_MINIPC
@@ -37,10 +38,10 @@
 /* 看门狗：超时没收到目标帧就认为自瞄离线 */
 #define UART_MINIPC_WATCHDOG_MS      300
 
-/* 限位（0.01deg），与文档一致 */
-#define UART_MINIPC_YAW_LIMIT        9000      /* ±90 度 */
-#define UART_MINIPC_PITCH_MIN        (-3000)   /* -30 度 */
-#define UART_MINIPC_PITCH_MAX        4500      /* +45 度 */
+/* 限位（弧度），与自瞄协议一致：yaw ±90°，pitch -30..45° */
+#define UART_MINIPC_YAW_LIMIT        1.5707963f  /* ±90° */
+#define UART_MINIPC_PITCH_MIN        (-0.5235988f) /* -30° */
+#define UART_MINIPC_PITCH_MAX        0.7853982f    /* +45° */
 
 /* host flags 位定义 */
 #define UART_MINIPC_FLAG_REQUEST_ARM 0x01
@@ -50,18 +51,19 @@
 /* 自瞄目标（给控制层用）
  *
  * 注意：yaw_abs / pitch_abs 是**相对角**（相对"收到这一帧时的电机位置"），
- * 不是绝对角。所以控制层必须：
+ * 单位**弧度**（自瞄侧已改成弧度发）。
+ * 所以控制层必须：
  *   1. 在 frame_seq 变化时（收到新帧）记录一次基准 = 当前电机位置；
  *   2. 之后一直用 基准 + 自瞄角 作为目标，直到下一帧到来。
  * 否则每拍都重新加一次"当前 + 角度"会一直累加（失控）。
  */
 typedef struct
 {
-    int16_t  yaw_abs;      /* 0.01deg，相对角的 yaw 偏移 */
-    int16_t  pitch_abs;    /* 0.01deg，相对角的 pitch 偏移 */
+    float    yaw_abs;      /* rad，相对角的 yaw 偏移 */
+    float    pitch_abs;    /* rad，相对角的 pitch 偏移 */
     uint8_t  fire;         /* 1=请求单发 */
     uint8_t  flags;        /* UART_MINIPC_FLAG_* */
-    uint32_t rx_ms;        /* 最近一次收到合法帧的充刻 */
+    uint32_t rx_ms;        /* 最近一次收到合法帧的时刻 */
     uint8_t  valid;        /* 是否曾收到过合法帧 */
     uint32_t frame_seq;    /* 每收到一帧 +1，控制层据此识别"新帧" */
 } data_miniPC_aim_t;
