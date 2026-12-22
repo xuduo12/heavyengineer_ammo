@@ -321,47 +321,43 @@ typedef struct __attribute__((packed))
 } custom_robot_data_t;
 
 /* --------------------------------------------------------------------------
- * custom_to_robot.data[] 的 ASCII 解析
+ * custom_to_robot (0x0311) 的 ASCII 数字解析
  * --------------------------------------------------------------------------
- * 自定义终端（0x0311）下发的是"ASCII 数字字符"而不是二进制数值，
- * 例如终端发 "111111111122200222200393300000"（30 个字符）。
- * 下面提供两个读取方式：
+ * 自定义终端下发的是 ASCII 数字字符，不是二进制数值。
+ * 每 1 个字符就是一个字段：'0'..'9' -> 0..9。
  *
- *   referee_custom_to_u32(n)  —— 通用：把 data[] 当作一串 ASCII 十进制数，
- *                               按顺序解析成 uint32 数组。绝大多数场景用这个。
- *
- *   referee_custom_raw(i)     —— 直接取第 i 个原始字节（ASCII 码）。
- *
- * 两者都不改动 data_referee.custom_to_robot 本身（保持原始字节可查）。
- * 需要多少个数就传多少，超出 data[] 长度的部分按 0 处理。
+ * 解析结果数组长度固定 60（与 data[60] 一一对应）。
+ * 终端现在只发 30 个字符，所以 30..59 的位置按 0 填充；
+ * 等终端改成发满 60 字节后自动就全满了。
  * -------------------------------------------------------------------------- */
-#define CUSTOM_TO_ROBOT_MAX_VALUES 20   /* 最多解析出的数值个数（60 字节，最长 3 位一个数） */
+#define CUSTOM_TO_ROBOT_MAX_VALUES 60   /* 与 custom_robot_data_t.data[60] 对齐 */
+
+/** 解析结果缓存，长度固定 60。由 referee_custom_update() 刷新。 */
+extern uint32_t custom_to_robot_values[CUSTOM_TO_ROBOT_MAX_VALUES];
 
 /**
-  * @brief 把 custom_to_robot.data[] 里的 ASCII 十进制数解析成数值数组
-  * @param out  输出数组，长度至少 max_count
-  * @param max_count 最多解析多少个数值
-  * @retval 实际解析出的数值个数
-  * @note  解析规则：
-  *          - 遇到连续的数字字符就累积成一个整数（十进制）
-  *          - 遇到分隔符（任意非数字字符，如空格/逗号/换行）结束当前数值
-  *          - data[] 末尾若没有分隔符，最后一个数照样输出
-  *        例："111111111122200222200393300000" 按 3 位切分还是按位累积？
-  *          本函数按"连续数字"累积：111111111122200222200393300000 是一个大数；
-  *          如果你的终端每条数据之间有分隔符，就会按分隔符自然断开。
+  * @brief 把 custom_to_robot.data[] 里的 ASCII 数字字符解析成数值数组
+  * @param out       输出数组，长度至少 max_count
+  * @param max_count 要解析多少个元素（一般传 CUSTOM_TO_ROBOT_MAX_VALUES）
+  * @note  规则：
+  *          - 下标 i 对应 data[i]；'0'..'9' -> 0..9
+  *          - 非数字（末尾 0 填充）该位置为 0
+  *          - 先整体清零，所以数组里绝不会残留上一次的值
+  *        例：终端发 "111111111122200222200393300000"（30 字符）
+  *            -> out[0..29] = 1,1,1,1,1,1,1,1,1,1,2,2,2,0,0,2,2,2,2,0,0,3,9,3,3,0,0,0,0,0
+  *            -> out[30..59] = 0
   */
-uint16_t referee_custom_to_u32(uint32_t *out, uint16_t max_count);
+void referee_custom_to_u32(uint32_t *out, uint16_t max_count);
+
+/**
+  * @brief 刷新解析缓存 custom_to_robot_values[]
+  * @note  在收到 0x0311 帧后调用（见 referee_read_data），上层直接读
+  *        custom_to_robot_values[] 即可，不必自己再解析。
+  */
+void referee_custom_update(void);
 
 /** @brief 读取 custom_to_robot.data 的第 i 个原始字节（ASCII 码）；越界返回 0。 */
 uint8_t referee_custom_raw(uint8_t index);
-
-/**
-  * @brief 把 custom_to_robot.data 当作一个十进制 ASCII 字符串解析成单个整数
-  * @retval 解析出的数值；无有效数字返回 0
-  * @note  与 referee_custom_to_u32 的区别：本函数把整个 data[] 当作"一个数"，
-  *        适合终端只发一个数值的情况。
-  */
-uint32_t referee_custom_value(void);
 
 
 typedef struct __attribute__((packed))
