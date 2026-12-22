@@ -314,11 +314,54 @@ typedef struct __attribute__((packed))
   uint8_t  data[300];    // 鑷畾涔夋暟鎹?
 } custom_robot_data_2_t;
 
-/* ID: 0x0311  Byte: 60    鑷畾涔夌粓绔彂閫佺粰鏈哄櫒浜虹殑鑷畾涔夋寚浠?(75Hz涓婇檺)    鑷畾涔夌粓绔?->鍥句紶閾捐矾->鏈哄櫒浜? */
+/* ID: 0x0311  Byte: 60    自定义终端发送给机器人的自定义指令 (75Hz上限)    自定义终端->图传链路->机器人 */
 typedef struct __attribute__((packed))
 {
-  uint8_t  data[60];     // 鑷畾涔夋寚浠ゆ暟鎹?
+  uint8_t  data[60];     // 自定义指令数据（原始字节）
 } custom_robot_data_t;
+
+/* --------------------------------------------------------------------------
+ * custom_to_robot.data[] 的 ASCII 解析
+ * --------------------------------------------------------------------------
+ * 自定义终端（0x0311）下发的是"ASCII 数字字符"而不是二进制数值，
+ * 例如终端发 "111111111122200222200393300000"（30 个字符）。
+ * 下面提供两个读取方式：
+ *
+ *   referee_custom_to_u32(n)  —— 通用：把 data[] 当作一串 ASCII 十进制数，
+ *                               按顺序解析成 uint32 数组。绝大多数场景用这个。
+ *
+ *   referee_custom_raw(i)     —— 直接取第 i 个原始字节（ASCII 码）。
+ *
+ * 两者都不改动 data_referee.custom_to_robot 本身（保持原始字节可查）。
+ * 需要多少个数就传多少，超出 data[] 长度的部分按 0 处理。
+ * -------------------------------------------------------------------------- */
+#define CUSTOM_TO_ROBOT_MAX_VALUES 20   /* 最多解析出的数值个数（60 字节，最长 3 位一个数） */
+
+/**
+  * @brief 把 custom_to_robot.data[] 里的 ASCII 十进制数解析成数值数组
+  * @param out  输出数组，长度至少 max_count
+  * @param max_count 最多解析多少个数值
+  * @retval 实际解析出的数值个数
+  * @note  解析规则：
+  *          - 遇到连续的数字字符就累积成一个整数（十进制）
+  *          - 遇到分隔符（任意非数字字符，如空格/逗号/换行）结束当前数值
+  *          - data[] 末尾若没有分隔符，最后一个数照样输出
+  *        例："111111111122200222200393300000" 按 3 位切分还是按位累积？
+  *          本函数按"连续数字"累积：111111111122200222200393300000 是一个大数；
+  *          如果你的终端每条数据之间有分隔符，就会按分隔符自然断开。
+  */
+uint16_t referee_custom_to_u32(uint32_t *out, uint16_t max_count);
+
+/** @brief 读取 custom_to_robot.data 的第 i 个原始字节（ASCII 码）；越界返回 0。 */
+uint8_t referee_custom_raw(uint8_t index);
+
+/**
+  * @brief 把 custom_to_robot.data 当作一个十进制 ASCII 字符串解析成单个整数
+  * @retval 解析出的数值；无有效数字返回 0
+  * @note  与 referee_custom_to_u32 的区别：本函数把整个 data[] 当作"一个数"，
+  *        适合终端只发一个数值的情况。
+  */
+uint32_t referee_custom_value(void);
 
 
 typedef struct __attribute__((packed))
