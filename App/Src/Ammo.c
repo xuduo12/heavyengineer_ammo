@@ -31,8 +31,8 @@
 #define USE_ADRC              0
 
 /* ---- 拨盘(0x207, CAN2) ---- */
-#define TRIGGER_PID_KP        25.0f    /* 拨盘速度环 Kp */
-#define TRIGGER_PID_KI        1.0f     /* 拨盘速度环 Ki */
+#define TRIGGER_PID_KP        22.0f    /* 拨盘速度环 Kp */
+#define TRIGGER_PID_KI        1.5f     /* 拨盘速度环 Ki */
 #define TRIGGER_PID_KD        2.0f     /* 拨盘速度环 Kd */
 #define TRIGGER_PID_MAX_OUT   16384.0f  /* 输出限幅 */
 #define TRIGGER_PID_MAX_IOUT  16384.0f     /* 积分限幅(0 = 无积分限幅) */
