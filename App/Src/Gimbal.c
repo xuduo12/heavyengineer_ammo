@@ -253,22 +253,36 @@ void Gimbal_Task(void const * argument)
             {
                 /* ================= 自瞄控制（status==2 时生效） =================
                  * 用 USART1 收到的自瞄目标角（data_miniPC_aim）来驱动云台。
-                 * 自瞄角是**相对当前朝向**的偏移（0.01°）：目标位置 = 当前电机位置 + 自瞄角。
+                 * 自瞄角是**相对角**（相对"收到这一帧时的电机位置"），所以：
+                 *    - 收到新帧（frame_seq 变化）时，记录基准 = 当前电机位置；
+                 *    - 之后一直用 基准 + 自瞄角 作为目标，直到下一帧到来。
+                 *   （不能每拍都"当前 + 自瞄角"——那样会一直累加，目标永远跑掉）
+                 *
                  * yaw 用 0x3（Pit_motor_measure[2]），pitch 用 0x1。
-                 * 上位机超时（miniPC_target_online 返回 0）时保持当前角度，
-                 * 不会突然甩到别处。 */
+                 * 上位机超时（miniPC_target_online 返回 0）时保持当前角度。 */
+
+                static uint32_t last_seq = 0xFFFFFFFF;
+                static float    base_yaw = 0.0f;
+                static float    base_pitch = 0.0f;
 
                 Gimbal_EnableMotors();
 
                 /* 自瞄在线：用上位机目标；离线：保持当前位置（不追旧目标） */
                 const uint8_t aim_online = miniPC_target_online(HAL_GetTick());
 
+                /* ---- 收到新帧：记录基准（当前电机位置） ---- */
+                if (data_miniPC_aim.frame_seq != last_seq)
+                {
+                    last_seq = data_miniPC_aim.frame_seq;
+                    base_yaw = data_motor.Pit_motor_measure[2].pos;
+                    base_pitch = data_motor.Pit_motor_measure[0].pos;
+                }
+
                 /* ---- pitch（0x1）：自瞄目标；0x2 已注释不动 ---- */
                 {
-                    const float cur_pitch = data_motor.Pit_motor_measure[0].pos;
-                    float aim_pitch = cur_pitch; /* 默认保持当前位置 */
+                    float aim_pitch = base_pitch; /* 保持：基准 + 0 */
                     if (aim_online)
-                        aim_pitch = Gimbal_AimPitch(cur_pitch);
+                        aim_pitch = Gimbal_AimPitch(base_pitch);
                     /* 限位到 BACK 的机械范围内 */
                     if (aim_pitch > PITCH_POS_MAX) aim_pitch = PITCH_POS_MAX;
                     else if (aim_pitch < PITCH_POS_MIN) aim_pitch = PITCH_POS_MIN;
@@ -279,10 +293,9 @@ void Gimbal_Task(void const * argument)
 
                 /* ---- yaw（0x3）：自瞄目标 ---- */
                 {
-                    const float cur_yaw = data_motor.Pit_motor_measure[2].pos;
-                    float aim_yaw = cur_yaw; /* 默认保持当前位置 */
+                    float aim_yaw = base_yaw; /* 保持：基准 + 0 */
                     if (aim_online)
-                        aim_yaw = Gimbal_AimYaw(cur_yaw);
+                        aim_yaw = Gimbal_AimYaw(base_yaw);
                     /* 限位到 yaw 的机械范围内 */
                     if (aim_yaw > YAW_POS_MAX) aim_yaw = YAW_POS_MAX;
                     else if (aim_yaw < YAW_POS_MIN) aim_yaw = YAW_POS_MIN;
