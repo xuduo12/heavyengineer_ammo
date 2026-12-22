@@ -132,29 +132,30 @@ static float Gimbal_YawTarget(void)
 /* ==========================================================================
  * 自瞄控制辅助（USART1 接收到 data_miniPC_aim）
  * --------------------------------------------------------------------------
- * 自瞄协议的角度单位是 0.01°，而本工程的电机位置是弧度，
- * 所以这里把目标角换算成弧度，再直接交给 MIT 控制。
+ * 自瞄协议的角度单位是 0.01°，而本工程的电机位置是弧度。
+ * 自瞄下发的是**相对当前朝向的目标角**（不是绝对角），所以：
  *
- * yaw 的目标位置 = yaw_pos0 + 自瞄角度（弧度）
- *   —— 自瞄角是"相对零点的偏移"，和 Gimbal_YawTarget 里 angle_yaw 是同一个
- *      参考系，所以要加在同一个零点 yaw_pos0 上（而不是直接当初对位置）。
+ *     目标位置 = 当前电机位置 + 自瞄角(弧度)
  *
- * pitch 没有零点变量，直接以编码器位置为目标（限位由调用方做）。
- * yaw 用 0x3（Pit_motor_measure[2]），pitch 用 0x1/0x2。
+ * 当前电机位置由调用方传进来（yaw 用 0x3 / pitch 用 0x1 的 pos）。
  * ========================================================================== */
 
-/** @brief 自瞄 yaw 目标（弧度）：yaw_pos0 + 自瞄角。 */
-static float Gimbal_AimYaw(void)
+/**
+  * @brief 自瞄 yaw 目标（弧度）
+  * @param cur_yaw_pos 当前 yaw 电机位置（弧度，取 Pit_motor_measure[2].pos）
+  */
+static float Gimbal_AimYaw(float cur_yaw_pos)
 {
-    Gimbal_YawZeroInit();                     /* 保证 yaw_pos0 有效 */
-    float aim_rad = (float)data_miniPC_aim.yaw_abs * 0.01f * DEG2RAD;
-    return yaw_pos0 + aim_rad;
+    return cur_yaw_pos + (float)data_miniPC_aim.yaw_abs * 0.01f * DEG2RAD;
 }
 
-/** @brief 自瞄 pitch 目标（弧度）：自瞄角直接换算。 */
-static float Gimbal_AimPitch(void)
+/**
+  * @brief 自瞄 pitch 目标（弧度）
+  * @param cur_pitch_pos 当前 pitch 电机位置（弧度，取 Pit_motor_measure[0].pos）
+  */
+static float Gimbal_AimPitch(float cur_pitch_pos)
 {
-    return (float)data_miniPC_aim.pitch_abs * 0.01f * DEG2RAD;
+    return cur_pitch_pos + (float)data_miniPC_aim.pitch_abs * 0.01f * DEG2RAD;
 }
 
 /* ==========================================================================
