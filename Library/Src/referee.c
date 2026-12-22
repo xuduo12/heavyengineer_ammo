@@ -329,60 +329,37 @@ void uart6_dma_Init(uint8_t *rx1_buf, uint8_t *rx2_buf, uint16_t dma_buf_num)
 /* ==========================================================================
  * custom_to_robot (0x0311) 的 ASCII 数字解析
  * --------------------------------------------------------------------------
- * 终端下发的是 ASCII 数字字符，不是二进制。这里把它解析成数值供上层使用。
+ * 终端下发的是 ASCII 数字字符，不是二进制。每 1 个字符就是一个字段：
+ *   '0'..'9' -> 数值 0..9
+ *
+ * 例如终端发 "111111111122200222200393300000"（30 个字符）
+ *   -> 解析成 30 个 0~9 的数字。
+ *
  * 不修改 data_referee.custom_to_robot 本身，原始字节始终可查。
  * ========================================================================== */
-
-/** @brief 判断一个字节是不是 ASCII 数字字符 '0'..'9'。 */
-static uint8_t custom_is_digit(uint8_t c)
-{
-    return (c >= '0' && c <= '9') ? 1U : 0U;
-}
 
 uint16_t referee_custom_to_u32(uint32_t *out, uint16_t max_count)
 {
     const uint8_t *p = data_referee.custom_to_robot.data;
     uint16_t n = 0;          /* 已解析出的数值个数 */
-    uint32_t acc = 0;        /* 当前正在累积的数值 */
-    uint8_t  in_num = 0;     /* 是否正在读取一个数值 */
-    uint8_t  digits = 0;     /* 当前数值已累计的位数（防溢出） */
 
     if (!out || max_count == 0)
         return 0;
 
-    for (uint16_t i = 0; i < sizeof(data_referee.custom_to_robot.data); i++)
+    for (uint16_t i = 0; i < sizeof(data_referee.custom_to_robot.data) && n < max_count; i++)
     {
-        if (custom_is_digit(p[i]))
+        /* ---- 每 1 个字符是一个字段 ----
+         * '0'..'9' 直接转成 0..9；
+         * 非数字字符（末尾 0 填充、分隔符）按 0 处理，但不再往下算。 */
+        if (p[i] >= '0' && p[i] <= '9')
         {
-            /* 累积数字；超过 9 位就不再让数值继续涨（防溢出） */
-            if (digits < 9)
-            {
-                acc = acc * 10U + (uint32_t)(p[i] - '0');
-                digits++;
-            }
-            in_num = 1;
+            out[n] = (uint32_t)(p[i] - '0');
         }
         else
         {
-            /* 非数字（分隔符或结尾 0 填充）：结束当前数值 */
-            if (in_num)
-            {
-                if (n < max_count)
-                    out[n] = acc;
-                n++;
-                acc = 0;
-                digits = 0;
-                in_num = 0;
-                if (n >= max_count)
-                    break;
-            }
+            /* 尾部是 0 填充（data[] 未用完的部分），后面的都不用看了 */
+            break;
         }
-    }
-
-    /* 末尾没有分隔符时，最后一个数值也要输出 */
-    if (in_num && n < max_count)
-    {
-        out[n] = acc;
         n++;
     }
 
@@ -394,11 +371,4 @@ uint8_t referee_custom_raw(uint8_t index)
     if (index >= sizeof(data_referee.custom_to_robot.data))
         return 0;
     return data_referee.custom_to_robot.data[index];
-}
-
-uint32_t referee_custom_value(void)
-{
-    uint32_t v = 0;
-    referee_custom_to_u32(&v, 1);
-    return v;
 }
