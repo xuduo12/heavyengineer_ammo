@@ -23,11 +23,6 @@ extern UART_HandleTypeDef huart1;
 extern DMA_HandleTypeDef hdma_usart1_rx;
 extern DMA_HandleTypeDef hdma_usart1_tx;
 
-static uint16_t get_u16(const uint8_t *p)
-{
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-}
-
 /** @brief 读 32 位小端 IEEE-754 float（自瞄目标角用）。 */
 static float get_f32(const uint8_t *p)
 {
@@ -78,32 +73,47 @@ void uart_miniPC_Init(uint8_t *rx1_buf, uint8_t *rx2_buf, uint16_t dma_buf_num)
   * @param f 指向帧头（0xAA）的指针
   * @retval 1=解析成功  0=帧不合法
   * @note  yaw/pitch 单位**弧度**（自瞄侧新协议），float32 小端。
+  *        数据段 8 字节正好是 两个 float32：
+  *           offset 5..8 : yaw   (rad)
+  *           offset 9..12: pitch (rad)
   *        不做 0.01° 换算；只做限位（yaw ±90°、pitch -30..45°）。
+  *        非有限值（NaN/Inf）的帧直接丢弃 —— 传下去会让 MIT 控制发疯。
   */
 static uint8_t miniPC_parse_target(const uint8_t *f)
 {
+    float yaw, pitch;
+
     if (f[UART_MINIPC_TAIL_OFF] != UART_MINIPC_TAIL)
         return 0;
     if (f[4] != UART_MINIPC_PAYLOAD_LEN)
         return 0;
 
-    data_miniPC_aim.yaw_abs = get_f32(&f[5]);
-    data_miniPC_aim.pitch_abs = get_f32(&f[9]);
-    data_miniPC_aim.fire = f[13];      /* 占位：见下方布局说明 */
+    yaw = get_f32(&f[5]);
+    pitch = get_f32(&f[9]);
+
+    /* NaN/Inf 丢弃（float 自比较可判 NaN；Inf 用范围判） */
+    if (yaw != yaw || pitch != pitch)
+        return 0;
+    if (yaw > 1e6f || yaw < -1e6f || pitch > 1e6f || pitch < -1e6f)
+        return 0;
+
+    /* 限位（弧度）：yaw ±90°，pitch -30..45° */
+    if (yaw > UART_MINIPC_YAW_LIMIT)
+        yaw = UART_MINIPC_YAW_LIMIT;
+    if (yaw < -UART_MINIPC_YAW_LIMIT)
+        yaw = -UART_MINIPC_YAW_LIMIT;
+    if (pitch > UART_MINIPC_PITCH_MAX)
+        pitch = UART_MINIPC_PITCH_MAX;
+    if (pitch < UART_MINIPC_PITCH_MIN)
+        pitch = UART_MINIPC_PITCH_MIN;
+
+    data_miniPC_aim.yaw_abs = yaw;
+    data_miniPC_aim.pitch_abs = pitch;
+    data_miniPC_aim.fire = 0;      /* 新布局里没有 fire 字段 */
     data_miniPC_aim.flags = 0;
     data_miniPC_aim.rx_ms = HAL_GetTick();
     data_miniPC_aim.valid = 1;
     data_miniPC_aim.frame_seq++;   /* 控制层据此识别"新帧" */
-
-    /* 限位（弧度）：yaw ±90°，pitch -30..45° */
-    if (data_miniPC_aim.yaw_abs > UART_MINIPC_YAW_LIMIT)
-        data_miniPC_aim.yaw_abs = UART_MINIPC_YAW_LIMIT;
-    if (data_miniPC_aim.yaw_abs < -UART_MINIPC_YAW_LIMIT)
-        data_miniPC_aim.yaw_abs = -UART_MINIPC_YAW_LIMIT;
-    if (data_miniPC_aim.pitch_abs > UART_MINIPC_PITCH_MAX)
-        data_miniPC_aim.pitch_abs = UART_MINIPC_PITCH_MAX;
-    if (data_miniPC_aim.pitch_abs < UART_MINIPC_PITCH_MIN)
-        data_miniPC_aim.pitch_abs = UART_MINIPC_PITCH_MIN;
 
     return 1;
 }
