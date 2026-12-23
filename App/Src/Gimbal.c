@@ -318,7 +318,8 @@ void Gimbal_Task(void const * argument)
                     /* yaw 直接用（上位机 PnP 里已用 yaw_sign=-1 修正方向）；
                      * pitch 取反（协议"上正下负"，本机编码器方向相反） */
                     aim_yaw = aim_base_yaw + data_miniPC_aim.yaw_abs;
-                    aim_pitch = aim_base_pitch - data_miniPC_aim.pitch_abs;
+                    aim_pitch = aim_base_pitch;
+   //                 aim_pitch = aim_base_pitch - data_miniPC_aim.pitch_abs;
                 }
                 else
                 {
