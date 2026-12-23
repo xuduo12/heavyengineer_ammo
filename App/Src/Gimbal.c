@@ -264,7 +264,7 @@ void Gimbal_Task(void const * argument)
                 DM_motor_enable(&hcan2, 0x1);
                 DM_motor_MIT_ctrl(&hcan2, 0x1, 0, 0, 0, 0, 0);osDelay(1);
                 DM_motor_enable(&hcan2, 0x2);
-                DM_motor_MIT_ctrl(&hcan2, 0x2, 0, 0, 0, 0, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
                 DM_motor_enable(&hcan2, 0x3);
                 DM_motor_MIT_ctrl(&hcan2, 0x3, 0, 0, 0, 0, 0);osDelay(1);
                 /* 状态 1=BACK 直接到位；2=FRONT 走 BACK2FRONT 过渡 */
