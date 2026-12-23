@@ -47,13 +47,14 @@ extern float aim_acc_yaw, aim_acc_pitch;       /* 自瞄增量累加值(弧度) 
 
 /* ==========================================================================
  * 调参用：假赋值目标（甩开上位机，只看 MIT 位置环跟随）
- *   1 = 生效：aim_yaw/aim_pitch 直接取下面两个常量
+ *   1 = 生效：aim_yaw/aim_pitch 直接取 aim_test_yaw / aim_test_pitch
  *   0 = 正常用自瞄数据
+ * 两个 test 变量是全局的，可用 EmberProbe / 调试器实时改，不用重新烧录。
  * 调完参数记得改回 0。
  * ========================================================================== */
 #define GIMBAL_TEST_TARGET  1
-#define GIMBAL_TEST_YAW    0.40f     /* 阶跃测试：往回走 -0.25 rad */
-#define GIMBAL_TEST_PITCH  1.30f     /* 阶跃测试：往上走 +0.11 rad */
+extern float aim_test_yaw;      /* 假目标：yaw  (弧度) */
+extern float aim_test_pitch;    /* 假目标：pitch(弧度) */
 
 /* ==========================================================================
  * 遥控器遥控数据源
