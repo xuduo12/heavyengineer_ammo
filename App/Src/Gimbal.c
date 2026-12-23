@@ -221,7 +221,16 @@ void Gimbal_Task(void const * argument)
 
         /* ---- 切换云台状态时：yaw 归零、零点也清 0 ---- */
         bool mode_changed = (gimbal_mode != prev_mode);
-#if !GIMBAL_USE_AIM
+#if GIMBAL_USE_AIM
+        /* ---- 进入 BACK 的瞬间: 记录起点, 累加器清零 ---- */
+        if (gimbal_mode == GIMBAL_MODE_BACK && prev_mode != GIMBAL_MODE_BACK)
+        {
+            aim_start_yaw   = data_motor.Pit_motor_measure[2].pos;
+            aim_start_pitch = data_motor.Pit_motor_measure[0].pos;
+            aim_acc_yaw     = 0.0f;
+            aim_acc_pitch   = 0.0f;
+        }
+#else
         /* ---- 进入 BACK 的瞬间: 记录电机基准, 摇杆偏移量清零 ---- */
         if (gimbal_mode == GIMBAL_MODE_BACK && prev_mode != GIMBAL_MODE_BACK)
         {
@@ -310,21 +319,21 @@ void Gimbal_Task(void const * argument)
             case GIMBAL_MODE_BACK:
                 Gimbal_EnableMotors();
 #if GIMBAL_USE_AIM
-                /* 自瞄：目标 = 当前电机位置 + 自瞄相对角（弧度）。
-                 * 0x3=yaw，0x1=pitch；离线（超时）时自瞄角取 0，即保持当前位置。 */
+                /* 自瞄（累加器写法）：
+                 * 上位机发的是增量(delta)。收到新帧时把增量累加到 aim_acc_*，
+                 * 目标 = 进 BACK 时的起点 + 累计增量。
+                 * 这样每帧的增量都不会被"基准重置"吃掉，能累积到位。 */
                 if (data_miniPC_aim.frame_seq != aim_seq)
                 {
                     aim_seq = data_miniPC_aim.frame_seq;
-                    aim_base_yaw = data_motor.Pit_motor_measure[2].pos;
-                    aim_base_pitch = data_motor.Pit_motor_measure[0].pos;
+                    aim_acc_yaw   += data_miniPC_aim.yaw_abs;
+                    /* pitch 当前固定不动（取反与否见下面注释） */
+                    // aim_acc_pitch -= data_miniPC_aim.pitch_abs;
                 }
                 if (miniPC_target_online(HAL_GetTick()))
                 {
-                    /* yaw 直接用（上位机 PnP 里已用 yaw_sign=-1 修正方向）；
-                     * pitch 取反（协议"上正下负"，本机编码器方向相反） */
-                    aim_yaw = aim_base_yaw + data_miniPC_aim.yaw_abs;
-                    aim_pitch = aim_base_pitch;
-   //                 aim_pitch = aim_base_pitch - data_miniPC_aim.pitch_abs;
+                    aim_yaw   = aim_start_yaw   + aim_acc_yaw;
+                    aim_pitch = aim_start_pitch + aim_acc_pitch;
                 }
                 else
                 {
