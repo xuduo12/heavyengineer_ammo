@@ -258,90 +258,43 @@ void Gimbal_Task(void const * argument)
 
             /* -------------------------------------------------- BACK */
             case GIMBAL_MODE_BACK:
-            {
-#if GIMBAL_USE_AIM
-                /* ================= 自瞄控制（GIMBAL_USE_AIM == 1） =================
-                 * 用 USART1 收到的自瞄目标角（data_miniPC_aim）驱动云台。
-                 * 自瞄角是**相对角**（弧度，相对"收到这一帧时的电机位置"）：
-                 *   - 收到新帧（frame_seq 变化）时记录基准 = 当前电机位置；
-                 *   - 之后用 基准 + 自瞄角 作为目标，直到下一帧。
-                 * yaw 用 0x3（Pit_motor_measure[2]），pitch 用 0x1。
-                 * 上位机超时（miniPC_target_online 返回 0）时保持当前角度。 */
-
-                static uint32_t last_seq = 0xFFFFFFFF;
-                static float    base_yaw = 0.0f;
-                static float    base_pitch = 0.0f;
-
                 Gimbal_EnableMotors();
-
-                const uint8_t aim_online = miniPC_target_online(HAL_GetTick());
-
-                /* 收到新帧：记录基准（当前电机位置） */
-                if (data_miniPC_aim.frame_seq != last_seq)
+#if GIMBAL_USE_AIM
+                /* 自瞄：目标 = 当前电机位置 + 自瞄相对角（弧度）。
+                 * 0x3=yaw，0x1=pitch；离线（超时）时自瞄角取 0，即保持当前位置。 */
+                if (data_miniPC_aim.frame_seq != aim_seq)
                 {
-                    last_seq = data_miniPC_aim.frame_seq;
-                    base_yaw = data_motor.Pit_motor_measure[2].pos;
-                    base_pitch = data_motor.Pit_motor_measure[0].pos;
+                    aim_seq = data_miniPC_aim.frame_seq;
+                    aim_base_yaw = data_motor.Pit_motor_measure[2].pos;
+                    aim_base_pitch = data_motor.Pit_motor_measure[0].pos;
                 }
-
-                /* 离线时基准跟着当前走（等价于保持当前位置） */
-                if (!aim_online)
+                if (miniPC_target_online(HAL_GetTick()))
                 {
-                    base_yaw = data_motor.Pit_motor_measure[2].pos;
-                    base_pitch = data_motor.Pit_motor_measure[0].pos;
+                    aim_yaw = aim_base_yaw + data_miniPC_aim.yaw_abs;
+                    aim_pitch = aim_base_pitch + data_miniPC_aim.pitch_abs;
                 }
-
-                /* ---- pitch（0x1）：自瞄目标 ---- */
+                else
                 {
-                    float aim_pitch = base_pitch;
-                    if (aim_online)
-                        aim_pitch = Gimbal_AimPitch(base_pitch);
-                    if (aim_pitch > PITCH_POS_MAX) aim_pitch = PITCH_POS_MAX;
-                    else if (aim_pitch < PITCH_POS_MIN) aim_pitch = PITCH_POS_MIN;
-
-                    DM_motor_MIT_ctrl(&hcan1, 0x1, aim_pitch, 0, 100.0f, 0.5f, 0);osDelay(1);
-                    DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
+                    aim_yaw = data_motor.Pit_motor_measure[2].pos;
+                    aim_pitch = data_motor.Pit_motor_measure[0].pos;
                 }
+                if (aim_yaw > YAW_POS_MAX) aim_yaw = YAW_POS_MAX;
+                else if (aim_yaw < YAW_POS_MIN) aim_yaw = YAW_POS_MIN;
+                if (aim_pitch > PITCH_POS_MAX) aim_pitch = PITCH_POS_MAX;
+                else if (aim_pitch < PITCH_POS_MIN) aim_pitch = PITCH_POS_MIN;
 
-                /* ---- yaw（0x3）：自瞄目标 ---- */
-                {
-                    float aim_yaw = base_yaw;
-                    if (aim_online)
-                        aim_yaw = Gimbal_AimYaw(base_yaw);
-                    if (aim_yaw > YAW_POS_MAX) aim_yaw = YAW_POS_MAX;
-                    else if (aim_yaw < YAW_POS_MIN) aim_yaw = YAW_POS_MIN;
-
-                    DM_motor_MIT_ctrl(&hcan1, 0x3, aim_yaw, 0, 200.0f, 0.5f, 0);osDelay(1);
-                }
+                DM_motor_MIT_ctrl(&hcan1, 0x1, aim_pitch, 0, 100.0f, 0.5f, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, aim_yaw, 0, 200.0f, 0.5f, 0);osDelay(1);
 #else
-                /* ================= 原来的 BACK 摇杆控制（GIMBAL_USE_AIM == 0） =================
-                 * 摇杆偏移量单位是度, 电机位置是弧度, 换算出 0x1 的目标位置。
-                 * 注意: 这里只读 angle_pitch, 不写回。VT13_read_data 是另一个
-                 * 同优先级 5ms 任务, 若在此写回会与其积分互相覆盖导致摇杆不动。 */
+                /* 原 BACK 摇杆控制（GIMBAL_USE_AIM == 0） */
                 {
-                    float lo_deg = (PITCH_POS_MIN - back_pos0) * RAD2DEG;
-                    float hi_deg = (PITCH_POS_MAX - back_pos0) * RAD2DEG;
                     float off_deg = VT13_data_rc.angle_pitch;
-
-                    /* 越界时把积分变量钳回限位, 防止继续推杆时无限累积 */
-                    if (off_deg > hi_deg)
-                    {
-                        off_deg = hi_deg;
-                        VT13_data_rc.angle_pitch = hi_deg;
-                    }
-                    else if (off_deg < lo_deg)
-                    {
-                        off_deg = lo_deg;
-                        VT13_data_rc.angle_pitch = lo_deg;
-                    }
-
-                    Gimbal_EnableMotors();
                     DM_motor_MIT_ctrl(&hcan1, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 100.0f, 0.5f, 0);osDelay(1);
-                    DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
-                    DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 200.0f, 0.5f, 0);osDelay(1);
                 }
+                DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 200.0f, 0.5f, 0);osDelay(1);
 #endif
-            }
                 if (VT13_data_rc.status_ammo == 1)
                 {
                     gimbal_mode = GIMBAL_MODE_DIAOSHE;
