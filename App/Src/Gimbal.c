@@ -296,8 +296,8 @@ void Gimbal_Task(void const * argument)
                 }
                 else if (status != last_status)
                 {
-                    /* 过渡中改拨: 变 2 -> 改走 FRONT2BACK; 变 0 -> 停 */
-                    if (status == 2)
+                    /* 过渡中改拨: 变 1=BACK -> 改走 FRONT2BACK; 变 0 -> 停 */
+                    if (status == 1)
                     {
                         gimbal_mode = GIMBAL_MODE_FRONT2BACK;
                     }
@@ -320,12 +320,12 @@ void Gimbal_Task(void const * argument)
                 }
                 else if (status != last_status)
                 {
-                    /* 过渡中改拨: 变 0 -> 停; 变 1 -> 直接对齐 FRONT */
+                    /* 过渡中改拨: 变 0 -> 停; 变 2=FRONT -> 走 BACK2FRONT */
                     if (status == 0)
                     {
                         gimbal_mode = GIMBAL_MODE_ZERO;
                     }
-                    else if (status == 1)
+                    else if (status == 2)
                     {
                         gimbal_mode = GIMBAL_MODE_BACK2FRONT;
                     }
@@ -333,17 +333,19 @@ void Gimbal_Task(void const * argument)
                 break;
 
             /* ------------------------------------------------ DIAOSHE */
+            /* 吊射暂时不用：整个分支注释掉，状态机不会进到这里 */
+#if 0
             case GIMBAL_MODE_DIAOSHE:
                 Gimbal_EnableMotors();
                 DM_motor_MIT_ctrl(&hcan1, 0x1, PITCH_DIAOSHE_POS, 0, 100.0f, 0.5f, -1.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS,    0, 500.0f, 5.0f, 3.8f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan1, 0x3, Gimbal_YawTarget(), 0, 400.0f, 0.5f, 0);osDelay(1);
-                /* status_ammo 退出 1 -> 回到 BACK */
                 if (GIMBAL_RC.status_ammo != 1)
                 {
                     gimbal_mode = GIMBAL_MODE_BACK;
                 }
                 break;
+#endif
 
             default:
                 gimbal_mode = GIMBAL_MODE_ZERO;
