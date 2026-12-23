@@ -52,8 +52,8 @@ extern float aim_acc_yaw, aim_acc_pitch;       /* 自瞄增量累加值(弧度) 
  * 调完参数记得改回 0。
  * ========================================================================== */
 #define GIMBAL_TEST_TARGET  1
-#define GIMBAL_TEST_YAW    0.0f
-#define GIMBAL_TEST_PITCH  0.8f
+#define GIMBAL_TEST_YAW    0.50f     /* 当前位置附近，先小步试 */
+#define GIMBAL_TEST_PITCH  1.25f     /* 同上 */
 
 /* ==========================================================================
  * 遥控器遥控数据源
