@@ -107,8 +107,8 @@ static void Gimbal_RcIntegrate(void)
     const RC_ctrl_t *rc = data_rc.RC_ctrl;
     if (!rc)
         return;
-    gimbal_pitch_deg -= rc->rc.ch[3] / 1500.0f;   /* 上推变小 */
-    gimbal_yaw_deg   -= rc->rc.ch[2] / 1500.0f;
+    gimbal_pitch_deg -= rc->rc.ch[3] / 1200.0f;   /* 上推变小 */
+    gimbal_yaw_deg   -= rc->rc.ch[2] / 1200.0f;
 }
 #endif
 
@@ -267,7 +267,7 @@ void Gimbal_Task(void const * argument)
             /* ------------------------------------------------- FRONT */
             case GIMBAL_MODE_FRONT:
                 Gimbal_EnableMotors();
-                DM_motor_MIT_ctrl(&hcan2, 0x1, PITCH_FRONT_POS,   0, 50.0f, 1.0f, -2.5f);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan2, 0x1, PITCH_FRONT_POS,   0, 150.0f, 1.0f, -2.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_FRONT02_POS, 0, 300.0f, 5.0f, -1.8f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x3, Gimbal_YawTarget(), 0, 200.0f, 0.5f, 0);osDelay(1);
                 /* 状态 1=BACK 走 FRONT2BACK 过渡；0=停 */
