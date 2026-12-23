@@ -30,7 +30,7 @@
 
 /* 各状态的目标位置(弧度) */
 #define PITCH_FRONT_POS    (-0.01048f)   /* FRONT / BACK2FRONT 的 0x1 目标位置 */
-#define PITCH_BACK_POS     1.13508f      /* BACK / FRONT2BACK 的 0x2 目标位置 */
+#define PITCH_BACK_POS     1.16f      /* BACK / FRONT2BACK 的 0x2 目标位置 */
 #define PITCH_F2B01_POS    1.15988f      /* FRONT2BACK 的 0x1 目标位置 */
 #define PITCH_DIAOSHE_POS  0.3478f       /* 吊射角度(0x1) */
 #define PITCH_FRONT02_POS  (-0.00858f)   /* FRONT / BACK2FRONT 的 0x2 目标位置 */
@@ -343,9 +343,9 @@ void Gimbal_Task(void const * argument)
                         GIMBAL_RC.angle_pitch = lo_deg;
 #endif
                     }
-                    DM_motor_MIT_ctrl(&hcan2, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 300.0f, 0.5f, -2.5f);osDelay(1);
+                    DM_motor_MIT_ctrl(&hcan2, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 500.0f, 1.0f, -2.5f);osDelay(1);
                 }
-                DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 4.0f);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 4.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x3, Gimbal_YawTarget(), 0, 300.0f, 0.5f, 0);osDelay(1);
 #endif
                 /* 吊射暂时不用（status_ammo 判断已注释） */
