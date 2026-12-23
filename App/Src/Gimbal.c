@@ -347,7 +347,7 @@ void Gimbal_Task(void const * argument)
 
                 DM_motor_MIT_ctrl(&hcan2, 0x1, 1.12593f, 0, 300.0f, 0.5f, 1.0f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan2, 0x3, aim_yaw, 0, 150.0f, 0.5f, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan2, 0x3, aim_yaw, 0, 200.0f, 0.5f, 0);osDelay(1);
 #else
                 /* 原 BACK 摇杆控制（GIMBAL_USE_AIM == 0） */
                 {
