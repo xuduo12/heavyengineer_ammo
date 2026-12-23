@@ -30,7 +30,7 @@
 
 /* 各状态的目标位置(弧度) */
 #define PITCH_FRONT_POS    (-0.01048f)   /* FRONT / BACK2FRONT 的 0x1 目标位置 */
-#define PITCH_BACK_POS     1.13508f      /* BACK / FRONT2BACK 的 0x2 目标位置 */
+#define PITCH_BACK_POS     1.19688f      /* BACK / FRONT2BACK 的 0x2 目标位置 */
 #define PITCH_F2B01_POS    1.15988f      /* FRONT2BACK 的 0x1 目标位置 */
 #define PITCH_DIAOSHE_POS  0.3478f       /* 吊射角度(0x1) */
 #define PITCH_FRONT02_POS  (-0.00858f)   /* FRONT / BACK2FRONT 的 0x2 目标位置 */
@@ -195,9 +195,6 @@ void Gimbal_Task(void const * argument)
     DM_motor_enable(&hcan2, 0x1);osDelay(1);
     DM_motor_enable(&hcan2, 0x2);osDelay(1);
     DM_motor_enable(&hcan2, 0x3);osDelay(1);
-    DM_motor_zeroset(&hcan2, 0x1);osDelay(1);
-    DM_motor_zeroset(&hcan2, 0x2);osDelay(1);
-    DM_motor_zeroset(&hcan2, 0x3);osDelay(1);
     uint8_t tick_div = 0;
 
     while (1)
