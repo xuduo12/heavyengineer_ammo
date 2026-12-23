@@ -107,8 +107,8 @@ static void Gimbal_RcIntegrate(void)
     const RC_ctrl_t *rc = data_rc.RC_ctrl;
     if (!rc)
         return;
-    gimbal_pitch_deg -= rc->rc.ch[3] / 2000.0f;   /* 上推变小 */
-    gimbal_yaw_deg   -= rc->rc.ch[2] / 2000.0f;
+    gimbal_pitch_deg -= rc->rc.ch[3] / 1500.0f;   /* 上推变小 */
+    gimbal_yaw_deg   -= rc->rc.ch[2] / 1500.0f;
 }
 #endif
 
