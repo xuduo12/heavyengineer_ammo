@@ -136,7 +136,7 @@ void MX_FREERTOS_Init(void) {
   INSTaskHandle = osThreadCreate(osThread(INSTask), NULL);
 
   /* definition and creation of ChassisTask */
-  osThreadDef(ChassisTask, Chassis_Task, osPriorityBelowNormal, 0, 512);
+  osThreadDef(ChassisTask, Chassis_Task, osPriorityBelowNormal, 0, 256);
   ChassisTaskHandle = osThreadCreate(osThread(ChassisTask), NULL);
 
   /* definition and creation of DataTask */
