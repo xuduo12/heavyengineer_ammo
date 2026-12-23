@@ -52,7 +52,7 @@ extern float aim_acc_yaw, aim_acc_pitch;       /* 自瞄增量累加值(弧度) 
  * 两个 test 变量是全局的，可用 EmberProbe / 调试器实时改，不用重新烧录。
  * 调完参数记得改回 0。
  * ========================================================================== */
-#define GIMBAL_TEST_TARGET  1
+#define GIMBAL_TEST_TARGET  0
 extern float aim_test_yaw;      /* 假目标：yaw  (弧度) */
 extern float aim_test_pitch;    /* 假目标：pitch(弧度) */
 
