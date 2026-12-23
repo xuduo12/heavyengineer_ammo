@@ -240,6 +240,23 @@ void Gimbal_Task(void const * argument)
 #endif
         }
 
+        /* ---- 上报给自瞄上位机：当前编码器角度（弧度）+ 状态/故障 ---- */
+        {
+            uint8_t st = 0, flt = 0;
+            if (gimbal_mode != GIMBAL_MODE_ZERO)
+                st |= UART_MINIPC_ST_READY;
+            if (data_motor.Pit_motor_measure[0].err ||
+                data_motor.Pit_motor_measure[1].err ||
+                data_motor.Pit_motor_measure[2].err)
+            {
+                st |= UART_MINIPC_ST_FAULT;
+                flt = UART_MINIPC_FAULT_OTHER;
+            }
+            miniPC_set_state(data_motor.Pit_motor_measure[2].pos,   /* yaw 0x3 */
+                             data_motor.Pit_motor_measure[0].pos,   /* pitch 0x1 */
+                             st, flt);
+        }
+
         switch (gimbal_mode)
         {
             /* -------------------------------------------------- ZERO */
