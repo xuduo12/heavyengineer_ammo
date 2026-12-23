@@ -134,37 +134,6 @@ static float Gimbal_YawTarget(void)
 }
 
 /* ==========================================================================
- * 自瞄控制辅助（USART1 接收到 data_miniPC_aim）
- * --------------------------------------------------------------------------
- * 只在 GIMBAL_USE_AIM == 1 时编译。
- * 自瞄下发的是**相对角**（相对"收到这一帧时的电机位置"），单位**弧度**
- *（自瞄侧新协议已从 0.01° 改成弧度发，这里不再做任何换算）。
- *
- *     目标位置 = 基准（收到帧时的电机位置） + 自瞄角
- *
- * 基准由调用方在收到新帧时记录（见 case GIMBAL_MODE_BACK）。
- * ========================================================================== */
-#if GIMBAL_USE_AIM
-/**
-  * @brief 自瞄 yaw 目标（弧度）
-  * @param base_yaw 收到这一帧时的 yaw 电机位置（弧度）
-  */
-static float Gimbal_AimYaw(float base_yaw)
-{
-    return base_yaw + data_miniPC_aim.yaw_abs;
-}
-
-/**
-  * @brief 自瞄 pitch 目标（弧度）
-  * @param base_pitch 收到这一帧时的 pitch 电机位置（弧度）
-  */
-static float Gimbal_AimPitch(float base_pitch)
-{
-    return base_pitch + data_miniPC_aim.pitch_abs;
-}
-#endif
-
-/* ==========================================================================
  * 主任务
  * ========================================================================== */
 void Gimbal_Task(void const * argument)
@@ -178,10 +147,13 @@ void Gimbal_Task(void const * argument)
      * DIAOSHE     : 吊射, status_ammo 退出 1 后回到 BACK
      */
     static uint8_t       last_status = 0;                    /* 上一拍的 status_gimbal */
-#if !GIMBAL_USE_AIM
-    /* 下面两个只在原来的 BACK 摇杆控制里用（GIMBAL_USE_AIM == 0） */
-    static gimbal_mode_e prev_mode   = GIMBAL_MODE_ZERO;     /* 上一拍的模式 */
-    static float back_pos0 = 0.0f;                           /* 进入 BACK 时的 0x1 电机位置(弧度) */
+#if GIMBAL_USE_AIM
+    static uint32_t aim_seq;                        /* 已处理的自瞄帧序号 */
+    static float    aim_base_yaw, aim_base_pitch;   /* 收到新帧时的电机位置 */
+    float           aim_yaw, aim_pitch;
+#else
+    static gimbal_mode_e prev_mode = GIMBAL_MODE_ZERO;
+    static float back_pos0 = 0.0f;
 #endif
 
     DM_motor_enable(&hcan1, 0x1);osDelay(1);
