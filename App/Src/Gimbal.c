@@ -343,7 +343,7 @@ void Gimbal_Task(void const * argument)
                         GIMBAL_RC.angle_pitch = lo_deg;
 #endif
                     }
-                    DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, -6.5f);osDelay(1);
+                    DM_motor_MIT_ctrl(&hcan1, 0x1, 0, 0, 0, 0, -5.3f);osDelay(1);
                 }
                 //back_pos0 + off_deg * DEG2RAD
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 4.0f);osDelay(1);
