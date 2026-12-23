@@ -89,6 +89,7 @@ typedef struct
     uint32_t rx_ms;        /* 最近一次收到合法帧的时刻 */
     uint8_t  valid;        /* 是否曾收到过合法帧 */
     uint32_t frame_seq;    /* 每收到一帧 +1，控制层据此识别"新帧" */
+    uint8_t  proto_seq;    /* 最近一帧的协议 SEQ，用于去重（重复帧不累加） */
 } data_miniPC_aim_t;
 
 /* 上行状态帧（电控 -> 算法）的负载

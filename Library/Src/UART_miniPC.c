@@ -17,6 +17,9 @@ uint8_t usart1_send_buf[2][UART_TX_BUF_LENGHT];
 
 /* 接收缓冲区就绪标志（中断置位，任务清除） */
 static volatile uint8_t miniPC_rx_ready[2] = {0, 0};
+/* 每块缓冲区本次实际收到的字节数（中断里从 DMA 计数器算出）。
+ * 只扫有效部分，避免把上一轮残留的旧帧重复解析（会让累加器暴涨）。 */
+static volatile uint16_t miniPC_rx_len[2] = {0, 0};
 static uint32_t miniPC_last_poll_ms = 0;
 
 extern UART_HandleTypeDef huart1;
@@ -83,6 +86,7 @@ static uint8_t miniPC_parse_target(const uint8_t *f)
         return 0;
     if (f[4] != UART_MINIPC_PAYLOAD_LEN)
         return 0;
+
 
     yaw   = UART_MINIPC_ANG_RAD((int16_t)get_u16(&f[5]));
     pitch = UART_MINIPC_ANG_RAD((int16_t)get_u16(&f[7]));
@@ -227,12 +231,16 @@ void USART1_IRQHandler(void)
     {
         __HAL_UART_CLEAR_PEFLAG(&huart1);
 
+        /* 本次收到的字节数 = 缓冲大小 - 剩余计数器 */
+        uint16_t len = (uint16_t)(UART_RX_BUF_LENGHT - __HAL_DMA_GET_COUNTER(huart1.hdmarx));
+
         if ((huart1.hdmarx->Instance->CR & DMA_SxCR_CT) == RESET)
         {
             __HAL_DMA_DISABLE(huart1.hdmarx);
             __HAL_DMA_SET_COUNTER(huart1.hdmarx, UART_RX_BUF_LENGHT);
             huart1.hdmarx->Instance->CR |= DMA_SxCR_CT;
             __HAL_DMA_ENABLE(huart1.hdmarx);
+            miniPC_rx_len[0] = len;
             miniPC_rx_ready[0] = 1;
         }
         else
@@ -241,6 +249,7 @@ void USART1_IRQHandler(void)
             __HAL_DMA_SET_COUNTER(huart1.hdmarx, UART_RX_BUF_LENGHT);
             huart1.hdmarx->Instance->CR &= ~(DMA_SxCR_CT);
             __HAL_DMA_ENABLE(huart1.hdmarx);
+            miniPC_rx_len[1] = len;
             miniPC_rx_ready[1] = 1;
         }
     }
