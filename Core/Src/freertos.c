@@ -140,7 +140,7 @@ void MX_FREERTOS_Init(void) {
   ChassisTaskHandle = osThreadCreate(osThread(ChassisTask), NULL);
 
   /* definition and creation of DataTask */
-  osThreadDef(DataTask, Data_Task, osPriorityAboveNormal, 0, 512);
+  osThreadDef(DataTask, Data_Task, osPriorityAboveNormal, 0, 1024);
   DataTaskHandle = osThreadCreate(osThread(DataTask), NULL);
 
   /* definition and creation of StatusTask */
@@ -152,7 +152,7 @@ void MX_FREERTOS_Init(void) {
   GimbalTaskHandle = osThreadCreate(osThread(GimbalTask), NULL);
 
   /* definition and creation of AmmoTask */
-  osThreadDef(AmmoTask, Ammo_Task, osPriorityHigh, 0, 512);
+  osThreadDef(AmmoTask, Ammo_Task, osPriorityHigh, 0, 1024);
   AmmoTaskHandle = osThreadCreate(osThread(AmmoTask), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
