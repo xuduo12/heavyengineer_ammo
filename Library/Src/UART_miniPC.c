@@ -119,7 +119,10 @@ static uint8_t miniPC_parse_target(const uint8_t *f)
   */
 void uart_miniPC_unpack_data(int n)
 {
-    for (int i = 0; i + UART_MINIPC_FRAME_LEN <= (int)UART_RX_BUF_LENGHT; i++)
+    /* 只扫本次实际收到的字节，避免重复解析上一轮残留的旧帧 */
+    unsigned len = miniPC_rx_len[n];
+
+    for (int i = 0; i + UART_MINIPC_FRAME_LEN <= (int)len; i++)
     {
         if (usart1_buf[n][i] != UART_MINIPC_HEAD0 ||
             usart1_buf[n][i + 1] != UART_MINIPC_HEAD1)
