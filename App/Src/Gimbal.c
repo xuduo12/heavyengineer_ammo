@@ -191,7 +191,8 @@ void Gimbal_Task(void const * argument)
     static gimbal_mode_e prev_mode   = GIMBAL_MODE_ZERO;     /* 上一拍的模式 */
 #if GIMBAL_USE_AIM
     static uint32_t aim_seq;                        /* 已处理的自瞄帧序号 */
-    static float    aim_base_yaw, aim_base_pitch;   /* 收到新帧时的电机位置 */
+    static float    aim_start_yaw, aim_start_pitch; /* 进 BACK 时的电机位置(起点) */
+    static float    aim_acc_yaw, aim_acc_pitch;     /* 自瞄增量累加值(弧度) */
 #else
     static float back_pos0 = 0.0f;
 #endif
