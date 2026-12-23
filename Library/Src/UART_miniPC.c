@@ -160,10 +160,13 @@ void miniPC_set_state(float yaw_rad, float pitch_rad, uint8_t status, uint8_t fa
 /** @brief 发一帧状态（14 字节）；只有底层空闲时才发，不阻塞 */
 void uart_miniPC_send_state(void)
 {
-    uint8_t frame[UART_MINIPC_FRAME_LEN] = {0};
+    /* DMA 异步发送：缓冲必须是静态的，不能用栈上的数组 */
+    static uint8_t frame[UART_MINIPC_FRAME_LEN];
 
     if (huart1.gState != HAL_UART_STATE_READY)
         return;
+
+    memset(frame, 0, sizeof(frame));
 
     frame[0] = UART_MINIPC_HEAD0;
     frame[1] = UART_MINIPC_HEAD1;
