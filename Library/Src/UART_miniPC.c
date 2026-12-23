@@ -23,14 +23,10 @@ extern UART_HandleTypeDef huart1;
 extern DMA_HandleTypeDef hdma_usart1_rx;
 extern DMA_HandleTypeDef hdma_usart1_tx;
 
-/** @brief 读 32 位小端 IEEE-754 float（自瞄目标角用）。 */
-static float get_f32(const uint8_t *p)
+/** @brief 读 16 位小端（角度是 int16，1 LSB = 1e-4 rad）。 */
+static uint16_t get_u16(const uint8_t *p)
 {
-    uint32_t u = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-                 ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-    float f;
-    memcpy(&f, &u, 4);
-    return f;
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
 }
 
 /**
@@ -72,12 +68,12 @@ void uart_miniPC_Init(uint8_t *rx1_buf, uint8_t *rx2_buf, uint16_t dma_buf_num)
   * @brief 解析一帧自瞄目标（CMD=0x01，14 字节，帧头帧尾定界）
   * @param f 指向帧头（0xAA）的指针
   * @retval 1=解析成功  0=帧不合法
-  * @note  yaw/pitch 单位**弧度**（自瞄侧新协议），float32 小端。
-  *        数据段 8 字节正好是 两个 float32：
-  *           offset 5..8 : yaw   (rad)
-  *           offset 9..12: pitch (rad)
-  *        不做 0.01° 换算；只做限位（yaw ±90°、pitch -30..45°）。
-  *        非有限值（NaN/Inf）的帧直接丢弃 —— 传下去会让 MIT 控制发疯。
+  * @note  yaw/pitch 单位**弧度**，格式 int16 小端，1 LSB = 1e-4 rad。
+  *        数据段 8 字节：
+  *           offset 5..6 : yaw   (int16)
+  *           offset 7..8 : pitch (int16)
+  *           offset 9..12: 其它（fire/flags/保留）
+  *        只做限位（yaw ±90°、pitch -30..45°）。
   */
 static uint8_t miniPC_parse_target(const uint8_t *f)
 {
@@ -88,14 +84,8 @@ static uint8_t miniPC_parse_target(const uint8_t *f)
     if (f[4] != UART_MINIPC_PAYLOAD_LEN)
         return 0;
 
-    yaw = get_f32(&f[5]);
-    pitch = get_f32(&f[9]);
-
-    /* NaN/Inf 丢弃（float 自比较可判 NaN；Inf 用范围判） */
-    if (yaw != yaw || pitch != pitch)
-        return 0;
-    if (yaw > 1e6f || yaw < -1e6f || pitch > 1e6f || pitch < -1e6f)
-        return 0;
+    yaw   = UART_MINIPC_ANG_RAD((int16_t)get_u16(&f[5]));
+    pitch = UART_MINIPC_ANG_RAD((int16_t)get_u16(&f[7]));
 
     /* 限位（弧度）：yaw ±90°，pitch -30..45° */
     if (yaw > UART_MINIPC_YAW_LIMIT)
@@ -109,8 +99,8 @@ static uint8_t miniPC_parse_target(const uint8_t *f)
 
     data_miniPC_aim.yaw_abs = yaw;
     data_miniPC_aim.pitch_abs = pitch;
-    data_miniPC_aim.fire = 0;      /* 新布局里没有 fire 字段 */
-    data_miniPC_aim.flags = 0;
+    data_miniPC_aim.fire = f[9];
+    data_miniPC_aim.flags = f[10];
     data_miniPC_aim.rx_ms = HAL_GetTick();
     data_miniPC_aim.valid = 1;
     data_miniPC_aim.frame_seq++;   /* 控制层据此识别"新帧" */
@@ -148,6 +138,54 @@ uint8_t miniPC_target_online(uint32_t now_ms)
     return ((uint32_t)(now_ms - data_miniPC_aim.rx_ms) <= UART_MINIPC_WATCHDOG_MS) ? 1 : 0;
 }
 
+/* ==========================================================================
+ * 上行状态帧（电控 -> 算法，CMD=0x81）
+ *   角度格式与下行一致：int16 小端，1 LSB = 1e-4 rad
+ * ========================================================================== */
+
+data_miniPC_state_t data_miniPC_state = {0};
+
+static uint8_t  miniPC_tx_seq       = 0;
+static uint32_t miniPC_tx_ms        = 0;
+
+/** @brief 控制层填写状态（编码器弧度真实角 + status/fault） */
+void miniPC_set_state(float yaw_rad, float pitch_rad, uint8_t status, uint8_t fault)
+{
+    data_miniPC_state.yaw   = yaw_rad;
+    data_miniPC_state.pitch = pitch_rad;
+    data_miniPC_state.status = status;
+    data_miniPC_state.fault  = fault;
+}
+
+/** @brief 发一帧状态（14 字节）；只有底层空闲时才发，不阻塞 */
+void uart_miniPC_send_state(void)
+{
+    uint8_t frame[UART_MINIPC_FRAME_LEN] = {0};
+
+    if (huart1.gState != HAL_UART_STATE_READY)
+        return;
+
+    frame[0] = UART_MINIPC_HEAD0;
+    frame[1] = UART_MINIPC_HEAD1;
+    frame[2] = UART_MINIPC_CMD_STATE;
+    frame[3] = miniPC_tx_seq++;
+    frame[4] = UART_MINIPC_PAYLOAD_LEN;
+
+    uint16_t yaw_raw   = (uint16_t)(int16_t)UART_MINIPC_ANG_RAW(data_miniPC_state.yaw);
+    uint16_t pitch_raw = (uint16_t)(int16_t)UART_MINIPC_ANG_RAW(data_miniPC_state.pitch);
+    frame[5] = (uint8_t)yaw_raw;
+    frame[6] = (uint8_t)(yaw_raw >> 8);
+    frame[7] = (uint8_t)pitch_raw;
+    frame[8] = (uint8_t)(pitch_raw >> 8);
+    frame[9] = data_miniPC_state.status;
+    frame[10] = data_miniPC_state.fault;
+    frame[11] = (uint8_t)(miniPC_tx_ms & 0xFF);
+    frame[12] = (uint8_t)((miniPC_tx_ms >> 8) & 0xFF);
+    frame[13] = UART_MINIPC_TAIL;
+
+    (void)HAL_UART_Transmit_DMA(&huart1, frame, UART_MINIPC_FRAME_LEN);
+}
+
 /**
   * @brief 任务里周期调用：处理收到的缓冲
   * @note  放在 Data_Task 的循环里（和 referee_unpack_fifo_data 一起）。
@@ -165,6 +203,13 @@ void miniPC_PollTask(void)
         uart_miniPC_unpack_data(1);
     }
     miniPC_last_poll_ms = HAL_GetTick();
+
+    /* 状态帧按周期回发（100Hz，只有 UART 空闲时才发） */
+    if ((uint32_t)(miniPC_last_poll_ms - miniPC_tx_ms) >= UART_MINIPC_STATE_PERIOD_MS)
+    {
+        miniPC_tx_ms = miniPC_last_poll_ms;
+        uart_miniPC_send_state();
+    }
 }
 
 /**
