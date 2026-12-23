@@ -46,6 +46,15 @@
 #define DEG2RAD           (3.14159265f / 180.0f)
 #define RAD2DEG           (180.0f / 3.14159265f)
 
+/* 把值钳到 [lo, hi] 里（限位统一用它，别到处手写 if/else） */
+#define CLAMP(v, lo, hi)  ((v) > (hi) ? (hi) : ((v) < (lo) ? (lo) : (v)))
+
+/* 自瞄目标的最终限位：把 aim_yaw / aim_pitch 钳到机械范围内 */
+#define AIM_CLAMP() do { \
+    aim_yaw   = CLAMP(aim_yaw,   YAW_POS_MIN,   YAW_POS_MAX); \
+    aim_pitch = CLAMP(aim_pitch, PITCH_POS_MIN, PITCH_POS_MAX); \
+} while (0)
+
 /* 任务周期: 统一 1ms 基准, 每 GIMBAL_TICK_DIV 拍执行一次(250Hz) */
 #define GIMBAL_TICK_DIV   4
 /* 自瞄开关 GIMBAL_USE_AIM 定义在 Gimbal.h 里（Data.c 也要用） */
@@ -326,22 +335,18 @@ void Gimbal_Task(void const * argument)
                 /* 自瞄（累加器写法）：
                  * 上位机发的是增量(delta)。收到新帧时把增量累加到 aim_acc_*，
                  * 目标 = 进 BACK 时的起点 + 累计增量。
-                 * 两个轴都用 + 号累加（上位机已经把 pitch 的方向转成本机方向了）。 */
+                 * yaw 用 +；pitch 用 -（协议"上正下负"，本机编码器方向相反）。 */
                 if (data_miniPC_aim.frame_seq != aim_seq)
                 {
                     aim_seq = data_miniPC_aim.frame_seq;
                     aim_acc_yaw   += data_miniPC_aim.yaw_abs;
-                    aim_acc_pitch += data_miniPC_aim.pitch_abs;
+                    aim_acc_pitch -= data_miniPC_aim.pitch_abs;
                     /* 累加器也要限位：钳住目标后不能再无限累下去，
                      * 否则退出限位瞬间会猛地跳出去 */
-                    if (aim_start_yaw + aim_acc_yaw > YAW_POS_MAX)
-                        aim_acc_yaw = YAW_POS_MAX - aim_start_yaw;
-                    else if (aim_start_yaw + aim_acc_yaw < YAW_POS_MIN)
-                        aim_acc_yaw = YAW_POS_MIN - aim_start_yaw;
-                    if (aim_start_pitch + aim_acc_pitch > PITCH_POS_MAX)
-                        aim_acc_pitch = PITCH_POS_MAX - aim_start_pitch;
-                    else if (aim_start_pitch + aim_acc_pitch < PITCH_POS_MIN)
-                        aim_acc_pitch = PITCH_POS_MIN - aim_start_pitch;
+                    aim_acc_yaw   = CLAMP(aim_acc_yaw,
+                                          YAW_POS_MIN - aim_start_yaw, YAW_POS_MAX - aim_start_yaw);
+                    aim_acc_pitch = CLAMP(aim_acc_pitch,
+                                          PITCH_POS_MIN - aim_start_pitch, PITCH_POS_MAX - aim_start_pitch);
                 }
                 if (miniPC_target_online(HAL_GetTick()))
                 {
@@ -368,10 +373,7 @@ void Gimbal_Task(void const * argument)
                 aim_yaw   = aim_test_yaw;
                 aim_pitch = aim_test_pitch;
 #endif
-                if (aim_yaw > YAW_POS_MAX) aim_yaw = YAW_POS_MAX;
-                else if (aim_yaw < YAW_POS_MIN) aim_yaw = YAW_POS_MIN;
-                if (aim_pitch > PITCH_POS_MAX) aim_pitch = PITCH_POS_MAX;
-                else if (aim_pitch < PITCH_POS_MIN) aim_pitch = PITCH_POS_MIN;
+                AIM_CLAMP();     /* 目标钳到机械限位内 */
 
                 DM_motor_MIT_ctrl(&hcan2, 0x1, aim_pitch, 0, 120.0f, 2.5f, -7.4f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
