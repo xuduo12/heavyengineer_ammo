@@ -30,7 +30,7 @@
 
 /* 各状态的目标位置(弧度) */
 #define PITCH_FRONT_POS    (-0.01048f)   /* FRONT / BACK2FRONT 的 0x1 目标位置 */
-#define PITCH_BACK_POS     1.22874f      /* BACK / FRONT2BACK 的 0x2 目标位置 */
+#define PITCH_BACK_POS     1.3365f      /* BACK / FRONT2BACK 的 0x2 目标位置 */
 #define PITCH_F2B01_POS    1.15988f      /* FRONT2BACK 的 0x1 目标位置 */
 #define PITCH_DIAOSHE_POS  0.27829f       /* 吊射角度(0x1) */
 #define PITCH_FRONT02_POS  (-0.00858f)   /* FRONT / BACK2FRONT 的 0x2 目标位置 */
