@@ -25,14 +25,14 @@
 /* ==========================================================================
  * 机械限位(弧度)
  * ========================================================================== */
-#define PITCH_POS_MIN     0.27752f    /* 电机位置下限 */
-#define PITCH_POS_MAX     1.31285f    /* 电机位置上限 */
+#define PITCH_POS_MIN     0.27829f    /* 电机位置下限 */
+#define PITCH_POS_MAX     1.32734f    /* 电机位置上限 */
 
 /* 各状态的目标位置(弧度) */
 #define PITCH_FRONT_POS    (-0.01048f)   /* FRONT / BACK2FRONT 的 0x1 目标位置 */
 #define PITCH_BACK_POS     1.21328f      /* BACK / FRONT2BACK 的 0x2 目标位置 */
 #define PITCH_F2B01_POS    1.15988f      /* FRONT2BACK 的 0x1 目标位置 */
-#define PITCH_DIAOSHE_POS  0.3478f       /* 吊射角度(0x1) */
+#define PITCH_DIAOSHE_POS  0.27829f       /* 吊射角度(0x1) */
 #define PITCH_FRONT02_POS  (-0.00858f)   /* FRONT / BACK2FRONT 的 0x2 目标位置 */
 
 /* 进入过渡态的判定门限(0x2 电机位置, 弧度) */
