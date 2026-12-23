@@ -147,12 +147,12 @@ void Gimbal_Task(void const * argument)
      * DIAOSHE     : 吊射, status_ammo 退出 1 后回到 BACK
      */
     static uint8_t       last_status = 0;                    /* 上一拍的 status_gimbal */
+    static gimbal_mode_e prev_mode   = GIMBAL_MODE_ZERO;     /* 上一拍的模式 */
 #if GIMBAL_USE_AIM
     static uint32_t aim_seq;                        /* 已处理的自瞄帧序号 */
     static float    aim_base_yaw, aim_base_pitch;   /* 收到新帧时的电机位置 */
     float           aim_yaw, aim_pitch;
 #else
-    static gimbal_mode_e prev_mode = GIMBAL_MODE_ZERO;
     static float back_pos0 = 0.0f;
 #endif
 
@@ -174,14 +174,8 @@ void Gimbal_Task(void const * argument)
         uint8_t status = GIMBAL_RC.status_gimbal;
         float   pos1   = data_motor.Pit_motor_measure[1].pos;   /* 0x2 位置 */
 
-        /* ---- 每次切换云台状态: yaw 归零, 零点也重置为 0 ---- */
-        if (gimbal_mode != prev_mode)
-        {
-            yaw_pos0 = 0.0f;
-            GIMBAL_RC.angle_yaw = 0.0f;
-        }
-        prev_mode = gimbal_mode;
-
+        /* ---- 切换云台状态时：yaw 归零、零点也清 0 ---- */
+        bool mode_changed = (gimbal_mode != prev_mode);
 #if !GIMBAL_USE_AIM
         /* ---- 进入 BACK 的瞬间: 记录电机基准, 摇杆偏移量清零 ---- */
         if (gimbal_mode == GIMBAL_MODE_BACK && prev_mode != GIMBAL_MODE_BACK)
@@ -190,6 +184,13 @@ void Gimbal_Task(void const * argument)
             GIMBAL_RC.angle_pitch = 0.0f;
         }
 #endif
+        prev_mode = gimbal_mode;
+
+        if (mode_changed)
+        {
+            yaw_pos0 = 0.0f;
+            GIMBAL_RC.angle_yaw = 0.0f;
+        }
 
         switch (gimbal_mode)
         {
