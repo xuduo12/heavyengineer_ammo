@@ -315,7 +315,7 @@ void Gimbal_Task(void const * argument)
                 }
                 if (miniPC_target_online(HAL_GetTick()))
                 {
-                    aim_yaw = aim_base_yaw + data_miniPC_aim.yaw_abs;
+                    aim_yaw = aim_base_yaw - data_miniPC_aim.yaw_abs;
                     aim_pitch = aim_base_pitch + data_miniPC_aim.pitch_abs;
                 }
                 else
