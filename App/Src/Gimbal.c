@@ -343,7 +343,7 @@ void Gimbal_Task(void const * argument)
                         GIMBAL_RC.angle_pitch = lo_deg;
 #endif
                     }
-                    DM_motor_MIT_ctrl(&hcan2, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 500.0f, 1.0f, -2.5f);osDelay(1);
+                    DM_motor_MIT_ctrl(&hcan2, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 500.0f, 1.0f, -1.5f);osDelay(1);
                 }
                 DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 4.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x3, Gimbal_YawTarget(), 0, 300.0f, 0.5f, 0);osDelay(1);
@@ -367,8 +367,8 @@ void Gimbal_Task(void const * argument)
             /* -------------------------------------------- BACK2FRONT */
             case GIMBAL_MODE_BACK2FRONT:
                 Gimbal_EnableMotors();
-                DM_motor_MIT_ctrl(&hcan2, 0x1, PITCH_FRONT_POS,   0,    5.0f, 1.0f, 0);osDelay(1);
-                DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_FRONT02_POS, -0.1f, 10.0f, 3.0f, -0.7f);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan2, 0x1, PITCH_FRONT_POS,   0, 6.0f, 1.0f, 0);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_FRONT02_POS, 0, 10.0f, 3.0f, -0.7f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x3, Gimbal_YawTarget(), 0, 200.0f, 0.5f, 0);osDelay(1);
                 if (pos1 < B2F_DONE_POS)
                 {
