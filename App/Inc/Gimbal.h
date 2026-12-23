@@ -1,4 +1,4 @@
-﻿
+
 #ifndef GIMBAL_H
 #define GIMBAL_H
 #include "main.h"
@@ -44,7 +44,7 @@ extern gimbal_mode_e gimbal_mode;
  *   1 = DT7（remote_control.c 的 RC_ctrl_t）
  * 两个数据源的 status 含义一致：0=停 1=BACK 2=FRONT
  * ========================================================================== */
-#define GIMBAL_RC_SOURCE  1
+#define GIMBAL_RC_SOURCE  0
 
 #if GIMBAL_RC_SOURCE == 0
 #define GIMBAL_RC  VT13_data_rc
