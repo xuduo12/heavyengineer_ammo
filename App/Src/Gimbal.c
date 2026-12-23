@@ -327,8 +327,8 @@ void Gimbal_Task(void const * argument)
                 {
                     aim_seq = data_miniPC_aim.frame_seq;
                     aim_acc_yaw   += data_miniPC_aim.yaw_abs;
-                    /* pitch 当前固定不动（取反与否见下面注释） */
-                    // aim_acc_pitch -= data_miniPC_aim.pitch_abs;
+                    /* pitch 取反：协议"上正下负"，本机编码器方向相反 */
+                    aim_acc_pitch -= data_miniPC_aim.pitch_abs;
                 }
                 if (miniPC_target_online(HAL_GetTick()))
                 {
@@ -345,7 +345,7 @@ void Gimbal_Task(void const * argument)
                 if (aim_pitch > PITCH_POS_MAX) aim_pitch = PITCH_POS_MAX;
                 else if (aim_pitch < PITCH_POS_MIN) aim_pitch = PITCH_POS_MIN;
 
-                DM_motor_MIT_ctrl(&hcan2, 0x1, 1.12593f, 0, 300.0f, 0.5f, 1.0f);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan2, 0x1, aim_pitch, 0, 300.0f, 0.5f, 1.0f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x3, aim_yaw, 0, 200.0f, 0.5f, 0);osDelay(1);
 #else
