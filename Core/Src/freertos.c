@@ -148,7 +148,7 @@ void MX_FREERTOS_Init(void) {
   StatusTaskHandle = osThreadCreate(osThread(StatusTask), NULL);
 
   /* definition and creation of GimbalTask */
-  osThreadDef(GimbalTask, Gimbal_Task, osPriorityAboveNormal, 0, 1024);
+  osThreadDef(GimbalTask, Gimbal_Task, osPriorityAboveNormal, 0, 2048);
   GimbalTaskHandle = osThreadCreate(osThread(GimbalTask), NULL);
 
   /* definition and creation of AmmoTask */
