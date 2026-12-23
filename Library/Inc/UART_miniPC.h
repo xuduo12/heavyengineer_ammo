@@ -38,6 +38,11 @@
 /* 看门狗：超时没收到目标帧就认为自瞄离线 */
 #define UART_MINIPC_WATCHDOG_MS      300
 
+/* 角度格式：int16 小端，1 LSB = 1e-4 rad（双向都是） */
+#define UART_MINIPC_ANG_LSB          0.0001f
+#define UART_MINIPC_ANG_RAW(x)       ((int16_t)((x) / UART_MINIPC_ANG_LSB))
+#define UART_MINIPC_ANG_RAD(raw)     ((float)(raw) * UART_MINIPC_ANG_LSB)
+
 /* 限位（弧度），与自瞄协议一致：yaw ±90°，pitch -30..45° */
 #define UART_MINIPC_YAW_LIMIT        1.5707963f  /* ±90° */
 #define UART_MINIPC_PITCH_MIN        (-0.5235988f) /* -30° */
@@ -87,10 +92,12 @@ typedef struct
 } data_miniPC_aim_t;
 
 /* 上行状态帧（电控 -> 算法）的负载
- * 弧度版：两个 float32 角度 + status/fault + mcu_ms，共 8 字节数据段。
- *   offset 0..3 : yaw   (rad，编码器真实角)
- *   offset 4..7 : pitch (rad，编码器真实角)
- * 其余（status/fault/mcu_ms）放不下，见下面说明。
+ * 角度格式同下行：int16 小端，1 LSB = 1e-4 rad。
+ *   offset 5..6 : yaw   (int16)
+ *   offset 7..8 : pitch (int16)
+ *   offset 9    : status (UART_MINIPC_ST_*)
+ *   offset 10   : fault  (UART_MINIPC_FAULT_*)
+ *   offset 11..12: mcu_ms (uint16)
  */
 typedef struct
 {
