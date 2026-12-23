@@ -350,6 +350,14 @@ void Gimbal_Task(void const * argument)
                     aim_yaw = data_motor.Pit_motor_measure[2].pos;
                     aim_pitch = data_motor.Pit_motor_measure[0].pos;
                 }
+
+                /* ---- 调参用：假赋值目标（GIMBAL_TEST_TARGET=1 时生效）----
+                 * 直接给死目标，甩开上位机，只看 MIT 位置环的跟随表现。
+                 * 调完记得把 GIMBAL_TEST_TARGET 改回 0。 */
+#if GIMBAL_TEST_TARGET
+                aim_yaw   = GIMBAL_TEST_YAW;
+                aim_pitch = GIMBAL_TEST_PITCH;
+#endif
                 if (aim_yaw > YAW_POS_MAX) aim_yaw = YAW_POS_MAX;
                 else if (aim_yaw < YAW_POS_MIN) aim_yaw = YAW_POS_MIN;
                 if (aim_pitch > PITCH_POS_MAX) aim_pitch = PITCH_POS_MAX;
