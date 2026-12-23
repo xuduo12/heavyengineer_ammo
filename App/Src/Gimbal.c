@@ -174,6 +174,14 @@ void Gimbal_Task(void const * argument)
         uint8_t status = GIMBAL_RC.status_gimbal;
         float   pos1   = data_motor.Pit_motor_measure[1].pos;   /* 0x2 位置 */
 
+        /* ---- 每次切换云台状态: yaw 归零, 零点也重置为 0 ---- */
+        if (gimbal_mode != prev_mode)
+        {
+            yaw_pos0 = 0.0f;
+            GIMBAL_RC.angle_yaw = 0.0f;
+        }
+        prev_mode = gimbal_mode;
+
 #if !GIMBAL_USE_AIM
         /* ---- 进入 BACK 的瞬间: 记录电机基准, 摇杆偏移量清零 ---- */
         if (gimbal_mode == GIMBAL_MODE_BACK && prev_mode != GIMBAL_MODE_BACK)
@@ -181,7 +189,6 @@ void Gimbal_Task(void const * argument)
             back_pos0 = data_motor.Pit_motor_measure[0].pos;
             GIMBAL_RC.angle_pitch = 0.0f;
         }
-        prev_mode = gimbal_mode;
 #endif
 
         switch (gimbal_mode)
