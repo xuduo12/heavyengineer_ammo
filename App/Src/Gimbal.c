@@ -345,7 +345,7 @@ void Gimbal_Task(void const * argument)
                 if (aim_pitch > PITCH_POS_MAX) aim_pitch = PITCH_POS_MAX;
                 else if (aim_pitch < PITCH_POS_MIN) aim_pitch = PITCH_POS_MIN;
 
-                DM_motor_MIT_ctrl(&hcan2, 0x1, aim_pitch, 0, 300.0f, 0.5f, 1.0f);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan2, 0x1, -0.01048f, 0, 300.0f, 0.5f, 1.0f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x3, aim_yaw, 0, 150.0f, 0.5f, 0);osDelay(1);
 #else
