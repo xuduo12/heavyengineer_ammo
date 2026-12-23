@@ -375,7 +375,7 @@ void Gimbal_Task(void const * argument)
 #endif
                 AIM_CLAMP();     /* 目标钳到机械限位内 */
 
-                DM_motor_MIT_ctrl(&hcan2, 0x1, aim_pitch, 0, 75.0f, 2.7f, -7.4f);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan2, 0x1, aim_pitch, 0, 90.0f, 2.8f, -7.4f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x3, aim_yaw, 0, 60.0f, 3.5f, 0);osDelay(1);
 #else
