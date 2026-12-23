@@ -1,103 +1,45 @@
 /**
   * @file    LinkConfig.h
-  * @brief   双板通信的唯一配置入口
-  *
-  * 只有 3 个"需要按硬件动手改"的开关（见下面第 1 节），其余都是固定常量。
-  * 常量按用途分组，不做层层嵌套的 #define 展开——看着什么值就是什么值。
+  * @brief   双板通信唯一配置入口
   */
 #ifndef LINK_CONFIG_H
 #define LINK_CONFIG_H
 
-#include "RobotConfig.h" /* 提供 ROBOT_ENABLE_CAN1 / ROBOT_ENABLE_CAN2 */
+#include "RobotConfig.h"
 
-/* ==========================================================================
- * 1. 需要按硬件改动的 3 个开关
- * ========================================================================== */
+/* ---- 需要按硬件改的 3 个开关 ---- */
+#define ROBOT_LINK_ENABLED 1   /* 0=整层编掉 */
+#define ROBOT_LINK_BUS     2   /* 本板板间通信走哪颗 CAN：1=CAN1 2=CAN2 */
+#define LINK_LOCAL_NODE    2   /* 本板节点号：1=底盘 2=云台 3=机械臂 */
 
-/** 通信模块总开关：0 = 整层编掉（不占 Flash，不产生任何板间收发）。 */
-#define ROBOT_LINK_ENABLED 1
-
-/**
-  * @brief 本板用于板间通信的 CAN 接口：1 = CAN1，2 = CAN2
-  * @note  云台电机在 CAN1、拨盘在 CAN2，所以默认把板间通信放在 CAN2。
-  *        改这里之后，板间线也要跟着换到对应接口。
-  */
-#define ROBOT_LINK_BUS 2
-
-/**
-  * @brief 本板节点号：1 = 底盘板，2 = 云台板，3 = 机械臂板
-  * @note  同一份代码烧到不同板子上时只改这一行，通道收发方向会自动重排
-  *        （发/收由"来源/目的"与本节点号比较得出，见 LinkChannel.c）。
-  */
-#define LINK_LOCAL_NODE 2
-
-/* ==========================================================================
- * 以下常量一般不需要改
- * ========================================================================== */
-
-/* --------------------------------------------------------------------------
- * CAN ID
- * --------------------------------------------------------------------------
- * 写成枚举而不是一大堆 #define：调试器里能看到名字，也方便和通道表对照。
- * 板间通信统一占用 0x500~0x5FF，这一段的帧由 Link 层优先消费（见 LinkIsr.c）。
- * -------------------------------------------------------------------------- */
+/* ---- CAN ID（板间占 0x500~0x5FF） ---- */
 typedef enum
 {
-    LINK_ID_CHASSIS_HEARTBEAT = 0x500, /**< 底盘心跳 */
-    LINK_ID_GIMBAL_HEARTBEAT = 0x501,  /**< 云台心跳（本板发） */
-    LINK_ID_ARM_HEARTBEAT = 0x502,     /**< 机械臂心跳 */
-    LINK_ID_GIMBAL_COMMAND = 0x510,    /**< 底盘 -> 云台：32 字节操控命令 */
-    LINK_ID_GIMBAL_STATUS = 0x511,     /**< 云台 -> 底盘：32 字节实测反馈 */
+    LINK_ID_CHASSIS_HEARTBEAT = 0x500,
+    LINK_ID_GIMBAL_HEARTBEAT  = 0x501,
+    LINK_ID_ARM_HEARTBEAT     = 0x502,
+    LINK_ID_GIMBAL_COMMAND    = 0x510,  /* 底盘 -> 云台：32 字节操控命令 */
+    LINK_ID_GIMBAL_STATUS     = 0x511,  /* 云台 -> 底盘：32 字节实测反馈 */
 } link_can_id_t;
 
-/* --------------------------------------------------------------------------
- * 报文格式
- * -------------------------------------------------------------------------- */
-#define LINK_PROTO_VERSION 1 /**< 协议版本，不匹配直接判定非法 */
-#define LINK_PROTO_SIZE 32   /**< 每帧净载荷字节数，命令与反馈相同 */
+/* ---- 报文格式 ---- */
+#define LINK_PROTO_VERSION 1
+#define LINK_PROTO_SIZE    32
 
-/* --------------------------------------------------------------------------
- * 时间常量（单位 ms）
- * -------------------------------------------------------------------------- */
-#define LINK_HEARTBEAT_MS 100        /**< 心跳周期 */
-#define LINK_PEER_TIMEOUT_MS 500     /**< 多久收不到心跳就判定对端离线 */
-#define LINK_CHANNEL_TIMEOUT_MS 150  /**< 通道级接收超时 */
-#define LINK_CONTROL_TIMEOUT_MS 150  /**< 操控数据有效期（超过即禁止新动作） */
-#define LINK_FEEDBACK_TIMEOUT_MS 100 /**< 本板反馈过期后带 fault 标记发出 */
-#define LINK_GROUP_TIMEOUT_MS 30     /**< 一个分片组的最大生存时间 */
+/* ---- 时间（ms） ---- */
+#define LINK_HEARTBEAT_MS       100
+#define LINK_PEER_TIMEOUT_MS    500
+#define LINK_CHANNEL_TIMEOUT_MS 150
+#define LINK_CONTROL_TIMEOUT_MS 150
+#define LINK_FEEDBACK_TIMEOUT_MS 100
+#define LINK_GROUP_TIMEOUT_MS   30
+#define LINK_RESYNC_MS          100  /* 对端重启判定的静默窗口 */
+#define LINK_REARM_HOLD_MS      200
 
-/**
-  * @brief 序号重同步窗口：静默超过这个时间就认为对端可能重启过，序号基线作废
-  * @note  对端重启后序号从 0 重新开始。若严格按"序号必须递增"去判重，重启后的
-  *        小序号会一直被判为重复帧丢掉，要等序号追回旧值才恢复（可能好几分钟）。
-  *        重启一定会伴随一段静默，而正常连续发送间隔只有 10ms 左右，
-  *        所以用这个窗口区分"对端重启"和"只是一帧乱序"。
-  *        取值要明显大于正常发送周期，又小于通道超时，100ms 比较稳妥。
-  */
-#define LINK_RESYNC_MS 100
-
-/**
-  * @brief 恢复后要求"回 0 挡"的提示保持时长
-  * @note  掉线、撤许可、对端重启都会重新置起 rearm_required；
-  *        操作手把摇杆/发射挡/鼠标键都放回 0 并保持这么久了才清除。
-  *        这是提示与诊断用途，真正的输出放行条件见 LinkGimbal.c 步骤 [4]。
-  */
-#define LINK_REARM_HOLD_MS 200
-
-/* --------------------------------------------------------------------------
- * 数组容量：这些是"上限定死"的实现细节，改大只会白占 RAM，不建议动。
- * -------------------------------------------------------------------------- */
-#define LINK_MAX_CHANNELS 16 /**< 通道表最多 16 条 */
-#define LINK_MAX_PAYLOAD 64  /**< 单条报文净载荷上限（本工程实际只用 32） */
-#define LINK_RX_QUEUE 32     /**< ISR -> 任务 的接收队列深度 */
-
-/**
-  * @brief 每次 C2C_Service 最多发出多少片（跨所有发送通道共享）
-  * @note  一条 32 字节消息 = 9 片，所以 5 片/轮约两个 5ms 周期发完一条。
-  *        带宽占用约 14%（一帧 0.135ms @1Mbps），给电机控制帧留足余量。
-  *        想更快就调大；总线繁忙/想更省带宽就调小。调小后要确认
-  *        "一条消息仍能在 LINK_CONTROL_TIMEOUT_MS 内发完"。
-  */
-#define LINK_TX_FRAMES_PER_SERVICE 5
+/* ---- 数组容量 ---- */
+#define LINK_MAX_CHANNELS 16
+#define LINK_MAX_PAYLOAD  64
+#define LINK_RX_QUEUE     32
+#define LINK_TX_FRAMES_PER_SERVICE 5  /* 每次 Service 最多发几片，通道间轮转 */
 
 #endif
