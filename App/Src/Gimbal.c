@@ -188,7 +188,9 @@ void Gimbal_Task(void const * argument)
 
         if (mode_changed)
         {
+            /* yaw 归零：零点 = 0，摇杆积分清 0，目标就是 0 弧度 */
             yaw_pos0 = 0.0f;
+            yaw_inited = 1;              /* 置 1，防止 YawZeroInit 再覆盖回当前值 */
             GIMBAL_RC.angle_yaw = 0.0f;
         }
 
