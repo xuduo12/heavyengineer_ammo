@@ -326,13 +326,12 @@ void Gimbal_Task(void const * argument)
                 /* 自瞄（累加器写法）：
                  * 上位机发的是增量(delta)。收到新帧时把增量累加到 aim_acc_*，
                  * 目标 = 进 BACK 时的起点 + 累计增量。
-                 * 这样每帧的增量都不会被"基准重置"吃掉，能累积到位。 */
+                 * 两个轴都用 + 号累加（上位机已经把 pitch 的方向转成本机方向了）。 */
                 if (data_miniPC_aim.frame_seq != aim_seq)
                 {
                     aim_seq = data_miniPC_aim.frame_seq;
                     aim_acc_yaw   += data_miniPC_aim.yaw_abs;
-                    /* pitch 取反：协议"上正下负"，本机编码器方向相反 */
-                    aim_acc_pitch -= data_miniPC_aim.pitch_abs;
+                    aim_acc_pitch += data_miniPC_aim.pitch_abs;
                     /* 累加器也要限位：钳住目标后不能再无限累下去，
                      * 否则退出限位瞬间会猛地跳出去 */
                     if (aim_start_yaw + aim_acc_yaw > YAW_POS_MAX)
@@ -351,8 +350,14 @@ void Gimbal_Task(void const * argument)
                 }
                 else
                 {
-                    aim_yaw = data_motor.Pit_motor_measure[2].pos;
+                    /* 离线：保持当前位置，同时把起点/累加器重同步成"当前"，
+                     * 这样下次上线时目标不会从旧基准跳回来 */
+                    aim_yaw   = data_motor.Pit_motor_measure[2].pos;
                     aim_pitch = data_motor.Pit_motor_measure[0].pos;
+                    aim_start_yaw   = aim_yaw;
+                    aim_start_pitch = aim_pitch;
+                    aim_acc_yaw   = 0.0f;
+                    aim_acc_pitch = 0.0f;
                 }
 
                 /* ---- 调参用：假赋值目标（GIMBAL_TEST_TARGET=1 时生效）----
