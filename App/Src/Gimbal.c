@@ -195,6 +195,7 @@ void Gimbal_Task(void const * argument)
     DM_motor_enable(&hcan2, 0x1);osDelay(1);
     DM_motor_enable(&hcan2, 0x2);osDelay(1);
     DM_motor_enable(&hcan2, 0x3);osDelay(1);
+    zero
     uint8_t tick_div = 0;
 
     while (1)
