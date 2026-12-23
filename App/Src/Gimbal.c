@@ -70,6 +70,11 @@ extern data_c2g_chassis_t    data_c2g_chassis;
 /* 云台俯仰模式, 全局可读 */
 gimbal_mode_e gimbal_mode = GIMBAL_MODE_ZERO;
 
+#if GIMBAL_USE_AIM
+/* 自瞄目标位置（弧度），Gimbal_Task 每拍更新，可全局读/调试 */
+float aim_yaw, aim_pitch;
+#endif
+
 /* ==========================================================================
  * 内部辅助
  * ========================================================================== */
@@ -187,7 +192,6 @@ void Gimbal_Task(void const * argument)
 #if GIMBAL_USE_AIM
     static uint32_t aim_seq;                        /* 已处理的自瞄帧序号 */
     static float    aim_base_yaw, aim_base_pitch;   /* 收到新帧时的电机位置 */
-    float           aim_yaw, aim_pitch;
 #else
     static float back_pos0 = 0.0f;
 #endif

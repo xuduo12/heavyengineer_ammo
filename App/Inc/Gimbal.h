@@ -38,6 +38,11 @@ extern gimbal_mode_e gimbal_mode;
  * ========================================================================== */
 #define GIMBAL_USE_AIM  1
 
+#if GIMBAL_USE_AIM
+/* 自瞄目标位置（弧度），Gimbal_Task 每拍更新，可全局读/调试 */
+extern float aim_yaw, aim_pitch;
+#endif
+
 /* ==========================================================================
  * 遥控器遥控数据源
  *   0 = VT13（图传链路，USART6 上的 0xA9/0x53 帧）
