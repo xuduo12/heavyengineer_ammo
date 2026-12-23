@@ -329,6 +329,16 @@ void Gimbal_Task(void const * argument)
                     aim_acc_yaw   += data_miniPC_aim.yaw_abs;
                     /* pitch 取反：协议"上正下负"，本机编码器方向相反 */
                     aim_acc_pitch -= data_miniPC_aim.pitch_abs;
+                    /* 累加器也要限位：钳住目标后不能再无限累下去，
+                     * 否则退出限位瞬间会猛地跳出去 */
+                    if (aim_start_yaw + aim_acc_yaw > YAW_POS_MAX)
+                        aim_acc_yaw = YAW_POS_MAX - aim_start_yaw;
+                    else if (aim_start_yaw + aim_acc_yaw < YAW_POS_MIN)
+                        aim_acc_yaw = YAW_POS_MIN - aim_start_yaw;
+                    if (aim_start_pitch + aim_acc_pitch > PITCH_POS_MAX)
+                        aim_acc_pitch = PITCH_POS_MAX - aim_start_pitch;
+                    else if (aim_start_pitch + aim_acc_pitch < PITCH_POS_MIN)
+                        aim_acc_pitch = PITCH_POS_MIN - aim_start_pitch;
                 }
                 if (miniPC_target_online(HAL_GetTick()))
                 {
