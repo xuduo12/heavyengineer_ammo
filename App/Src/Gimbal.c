@@ -267,7 +267,7 @@ void Gimbal_Task(void const * argument)
             /* ------------------------------------------------- FRONT */
             case GIMBAL_MODE_FRONT:
                 Gimbal_EnableMotors();
-                DM_motor_MIT_ctrl(&hcan2, 0x1, PITCH_FRONT_POS,   0, 200.0f, 1.0f, -2.5f);osDelay(1);
+                DM_motor_MIT_ctrl(&hcan2, 0x1, PITCH_FRONT_POS,   0, 50.0f, 1.0f, -2.5f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_FRONT02_POS, 0, 300.0f, 5.0f, -1.8f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x3, Gimbal_YawTarget(), 0, 200.0f, 0.5f, 0);osDelay(1);
                 /* 状态 1=BACK 走 FRONT2BACK 过渡；0=停 */
@@ -343,7 +343,7 @@ void Gimbal_Task(void const * argument)
                         GIMBAL_RC.angle_pitch = lo_deg;
 #endif
                     }
-                    DM_motor_MIT_ctrl(&hcan2, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 200.0f, 0.5f, -2.5f);osDelay(1);
+                    DM_motor_MIT_ctrl(&hcan2, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 300.0f, 0.5f, -2.5f);osDelay(1);
                 }
                 DM_motor_MIT_ctrl(&hcan2, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 4.0f);osDelay(1);
                 DM_motor_MIT_ctrl(&hcan2, 0x3, Gimbal_YawTarget(), 0, 300.0f, 0.5f, 0);osDelay(1);
