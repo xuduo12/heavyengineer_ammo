@@ -13,6 +13,7 @@
 #include "cmsis_os.h"
 #include "remote_control.h"
 #include "VT13_rc_ctrl.h"
+#include "Gimbal.h"      /* GIMBAL_RC 遥控器数据源宏 */
 #include "math.h"
 #include "ADRC.h"
 
@@ -216,9 +217,9 @@ void Ammo_Task(void const * argument)
         Ammo_TakeDipPeak(dip_peak);
 
         /* ---- 3. 进入发射状态时重新武装掉速检测 ---- */
-        if (VT13_data_rc.status_ammo != last_ammo_state)
+        if (GIMBAL_RC.status_ammo != last_ammo_state)
         {
-            last_ammo_state = VT13_data_rc.status_ammo;
+            last_ammo_state = GIMBAL_RC.status_ammo;
             if (last_ammo_state == 1)
             {
                 Ammo_DropDetect_Arm();
@@ -226,7 +227,7 @@ void Ammo_Task(void const * argument)
         }
 
         /* ---- 4. 空转屏蔽期结束后才允许检测发弹 ---- */
-        if (VT13_data_rc.status_ammo == 1 &&
+        if (GIMBAL_RC.status_ammo == 1 &&
             (int32_t)(xTaskGetTickCount() - detect_blank_until) >= 0)
         {
             Ammo_DropDetect(dip_peak);
@@ -239,7 +240,7 @@ void Ammo_Task(void const * argument)
         Ammo_ShootFlag();
 
         /* ---- 5. 按发射状态输出 ---- */
-        switch (VT13_data_rc.status_ammo)
+        switch (GIMBAL_RC.status_ammo)
         {
             case 0:   /* 停转 */
             case 2:   /* 待发(不转) */
@@ -310,7 +311,7 @@ void Ammo_Task(void const * argument)
         }
 
         /* ---- 6. 拨盘: 卡弹检测 / 退弹, 只有 status_ammo == 1 时激活 ---- */
-        Ammo_TriggerUpdate(VT13_data_rc.status_ammo);
+        Ammo_TriggerUpdate(GIMBAL_RC.status_ammo);
 
         osDelay(1);   /* 1ms 基准, 由 tick_div 分频到 4ms */
     }
@@ -462,12 +463,12 @@ static void Ammo_FilterUpdateCoeff(void)
  * ========================================================================== */
 static void Ammo_ShootFlag(void)
 {
-    if (VT13_data_rc.status_gimbal == 2)
+    if (GIMBAL_RC.status_gimbal == 2)
     {
         TickType_t now = xTaskGetTickCount();
 
         /* 起轮空转期: 拨盘停转, 不准打弹 */
-        if (VT13_data_rc.status_ammo == 1 && (int32_t)(now - detect_blank_until) < 0)
+        if (GIMBAL_RC.status_ammo == 1 && (int32_t)(now - detect_blank_until) < 0)
         {
             data_g2c_gimbal.g2c_info_shoot_flag = 0;
             return;
@@ -482,7 +483,7 @@ static void Ammo_ShootFlag(void)
         data_g2c_gimbal.g2c_info_shoot_flag =
             ((int32_t)(now - shoot_flag_until) < 0) ? 0 : 1;
     }
-    else if (VT13_data_rc.status_gimbal == 1)
+    else if (GIMBAL_RC.status_gimbal == 1)
     {
         shoot_flag_until = 0;
         data_g2c_gimbal.g2c_info_shoot_flag = 1;

@@ -59,7 +59,6 @@ extern data_ins_t            data_ins;
 extern data_motor_t          data_motor;
 extern data_rc_t             data_rc;
 extern VT13_data_rc_t        VT13_data_rc;
-extern data_rc_t             data_rc;
 extern RC_ctrl_t             rc_ctrl;
 extern data_referee_t        data_referee;
 #if GIMBAL_USE_AIM
