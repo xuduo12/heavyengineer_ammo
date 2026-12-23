@@ -91,6 +91,27 @@ static void Gimbal_EnableMotors(void)
 static float yaw_pos0    = 0.0f;    /* 零点对应的电机位置(弧度) */
 static uint8_t yaw_inited = 0;      /* 是否已记录零点 */
 
+/* ---- 遥控器摇杆自积分（DT7 用） ----
+ * DT7 的 angle_pitch/angle_yaw 语义和量级跟 VT13 不一样（单位、系数、限位都不同），
+ * 所以不直接用 remote_control.c 的结果，这里自己按 ch 积分一套：
+ *   ch[2] = yaw 摇杆, ch[3] = pitch 摇杆（注意和 VT13 的 ch 分配相反）
+ * 积分结果与 VT13 保持同样的量级（每拍 ch/2000 度），单位度。
+ */
+#if GIMBAL_RC_SOURCE == 1
+static float gimbal_yaw_deg   = 0.0f;   /* 摇杆积分的 yaw 偏移(度) */
+static float gimbal_pitch_deg = 0.0f;   /* 摇杆积分的 pitch 偏移(度) */
+
+/** @brief 每 4ms 调用一次：按 DT7 的 ch 积分出角度偏移(度) */
+static void Gimbal_RcIntegrate(void)
+{
+    const RC_ctrl_t *rc = data_rc.RC_ctrl;
+    if (!rc)
+        return;
+    gimbal_pitch_deg -= rc->rc.ch[3] / 2000.0f;   /* 上推变小 */
+    gimbal_yaw_deg   -= rc->rc.ch[2] / 2000.0f;
+}
+#endif
+
 /**
   * @brief 确保 yaw 零点已记录
   * @note  首次进入时以当前电机位置作为零点("正对角度")。
@@ -115,19 +136,34 @@ static float Gimbal_YawTarget(void)
 {
     Gimbal_YawZeroInit();
 
+#if GIMBAL_RC_SOURCE == 1
+    /* DT7：用 Gimbal 自己积分的角度（度） */
+    float yaw_deg = gimbal_yaw_deg;
+#else
+    float yaw_deg = GIMBAL_RC.angle_yaw;
+#endif
+
     /* 度 -> 弧度, 叠加到零点上 */
-    float target = yaw_pos0 + GIMBAL_RC.angle_yaw * DEG2RAD;
+    float target = yaw_pos0 + yaw_deg * DEG2RAD;
 
     /* 限位: 越界则把积分量钳回去, 避免继续推杆时无限累积 */
     if (target > YAW_POS_MAX)
     {
         target = YAW_POS_MAX;
+#if GIMBAL_RC_SOURCE == 1
+        gimbal_yaw_deg = (target - yaw_pos0) * RAD2DEG;
+#else
         GIMBAL_RC.angle_yaw = (target - yaw_pos0) * RAD2DEG;
+#endif
     }
     else if (target < YAW_POS_MIN)
     {
         target = YAW_POS_MIN;
+#if GIMBAL_RC_SOURCE == 1
+        gimbal_yaw_deg = (target - yaw_pos0) * RAD2DEG;
+#else
         GIMBAL_RC.angle_yaw = (target - yaw_pos0) * RAD2DEG;
+#endif
     }
 
     return target;
@@ -174,6 +210,10 @@ void Gimbal_Task(void const * argument)
         uint8_t status = GIMBAL_RC.status_gimbal;
         float   pos1   = data_motor.Pit_motor_measure[1].pos;   /* 0x2 位置 */
 
+#if GIMBAL_RC_SOURCE == 1
+        Gimbal_RcIntegrate();      /* DT7：自己积分摇杆（每 4ms 一次） */
+#endif
+
         /* ---- 切换云台状态时：yaw 归零、零点也清 0 ---- */
         bool mode_changed = (gimbal_mode != prev_mode);
 #if !GIMBAL_USE_AIM
@@ -182,6 +222,9 @@ void Gimbal_Task(void const * argument)
         {
             back_pos0 = data_motor.Pit_motor_measure[0].pos;
             GIMBAL_RC.angle_pitch = 0.0f;
+#if GIMBAL_RC_SOURCE == 1
+            gimbal_pitch_deg = 0.0f;
+#endif
         }
 #endif
         prev_mode = gimbal_mode;
@@ -192,6 +235,9 @@ void Gimbal_Task(void const * argument)
             yaw_pos0 = 0.0f;
             yaw_inited = 1;              /* 置 1，防止 YawZeroInit 再覆盖回当前值 */
             GIMBAL_RC.angle_yaw = 0.0f;
+#if GIMBAL_RC_SOURCE == 1
+            gimbal_yaw_deg = 0.0f;
+#endif
         }
 
         switch (gimbal_mode)
@@ -271,7 +317,11 @@ void Gimbal_Task(void const * argument)
 #else
                 /* 原 BACK 摇杆控制（GIMBAL_USE_AIM == 0） */
                 {
-                    float off_deg = GIMBAL_RC.angle_pitch;
+#if GIMBAL_RC_SOURCE == 1
+                    float off_deg = gimbal_pitch_deg;      /* DT7：自己积分的角度 */
+#else
+                    float off_deg = GIMBAL_RC.angle_pitch; /* VT13：VT13_read_data 里积分的 */
+#endif
                     DM_motor_MIT_ctrl(&hcan1, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 100.0f, 0.5f, 0);osDelay(1);
                 }
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
