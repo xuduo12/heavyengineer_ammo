@@ -77,6 +77,10 @@ float aim_start_yaw, aim_start_pitch;   /* 进 BACK 时的电机位置(起点) *
 float aim_acc_yaw, aim_acc_pitch;       /* 自瞄增量累加值(弧度) */
 #endif
 
+/* 调参用假目标（GIMBAL_TEST_TARGET=1 时生效，可实时改） */
+float aim_test_yaw   = 0.40f;
+float aim_test_pitch = 1.30f;
+
 /* ==========================================================================
  * 内部辅助
  * ========================================================================== */
@@ -352,11 +356,12 @@ void Gimbal_Task(void const * argument)
                 }
 
                 /* ---- 调参用：假赋值目标（GIMBAL_TEST_TARGET=1 时生效）----
-                 * 直接给死目标，甩开上位机，只看 MIT 位置环的跟随表现。
+                 * 目标从全局变量 aim_test_yaw / aim_test_pitch 取，
+                 * 可以直接用调试器/EmberProbe 实时改，不用重新烧录。
                  * 调完记得把 GIMBAL_TEST_TARGET 改回 0。 */
 #if GIMBAL_TEST_TARGET
-                aim_yaw   = GIMBAL_TEST_YAW;
-                aim_pitch = GIMBAL_TEST_PITCH;
+                aim_yaw   = aim_test_yaw;
+                aim_pitch = aim_test_pitch;
 #endif
                 if (aim_yaw > YAW_POS_MAX) aim_yaw = YAW_POS_MAX;
                 else if (aim_yaw < YAW_POS_MIN) aim_yaw = YAW_POS_MIN;
