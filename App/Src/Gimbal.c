@@ -40,8 +40,8 @@
 #define B2F_DONE_POS      0.01f       /* BACK2FRONT: pos < 此值即到达 FRONT */
 
 /* ---- Yaw 轴(0x3)机械限位, 单位弧度 ---- */
-#define YAW_POS_MIN       (-0.91306f) /* 右侧极限 */
-#define YAW_POS_MAX       0.83829f    /* 左侧极限 */
+#define YAW_POS_MIN       (-0.87377f) /* 右侧极限 */
+#define YAW_POS_MAX       0.83524f    /* 左侧极限 */
 
 #define DEG2RAD           (3.14159265f / 180.0f)
 #define RAD2DEG           (180.0f / 3.14159265f)
