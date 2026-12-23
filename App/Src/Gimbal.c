@@ -322,6 +322,27 @@ void Gimbal_Task(void const * argument)
 #else
                     float off_deg = GIMBAL_RC.angle_pitch; /* VT13：VT13_read_data 里积分的 */
 #endif
+                    /* 限位：越界时把积分量钳回去（否则会一直累积，目标越跑越远） */
+                    float lo_deg = (PITCH_POS_MIN - back_pos0) * RAD2DEG;
+                    float hi_deg = (PITCH_POS_MAX - back_pos0) * RAD2DEG;
+                    if (off_deg > hi_deg)
+                    {
+                        off_deg = hi_deg;
+#if GIMBAL_RC_SOURCE == 1
+                        gimbal_pitch_deg = hi_deg;
+#else
+                        GIMBAL_RC.angle_pitch = hi_deg;
+#endif
+                    }
+                    else if (off_deg < lo_deg)
+                    {
+                        off_deg = lo_deg;
+#if GIMBAL_RC_SOURCE == 1
+                        gimbal_pitch_deg = lo_deg;
+#else
+                        GIMBAL_RC.angle_pitch = lo_deg;
+#endif
+                    }
                     DM_motor_MIT_ctrl(&hcan1, 0x1, back_pos0 + off_deg * DEG2RAD, 0, 100.0f, 0.5f, 0);osDelay(1);
                 }
                 DM_motor_MIT_ctrl(&hcan1, 0x2, PITCH_BACK_POS, 0, 500.0f, 5.0f, 3.8f);osDelay(1);
