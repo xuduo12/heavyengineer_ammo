@@ -105,7 +105,7 @@
  * 所有 XXX_TICKS 都是"拍数" = 毫秒数 / AMMO_PERIOD_MS(2ms)。 */
 #define TRIGGER_WAIT_TICKS    (500 / AMMO_PERIOD_MS)  /* 起转 500ms 后再开始判卡弹（250 拍） */
 #define TRIGGER_BACK_TICKS    (500 / AMMO_PERIOD_MS)  /* 每次退弹持续 500ms（250 拍） */
-#define TRIGGER_STALL_RPM     (-40)                   /* 拨弹转速高于 -40 rpm 视为转不动 */
+#define TRIGGER_STALL_RPM     (-30)                   /* 拨弹转速高于 -30 rpm 视为转不动 */
 #define TRIGGER_STALL_TICKS   (30 / AMMO_PERIOD_MS)   /* 连续 30ms 满足才确认卡弹（15 拍） */
 #define TRIGGER_STALL_MAX     3                       /* 连续卡弹退弹 3 次后停车保护 */
 
