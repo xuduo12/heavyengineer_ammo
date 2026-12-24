@@ -98,7 +98,7 @@
 #define TRIGGER_PID_KI        0.3f       /* 拨盘速度环 Ki */
 #define TRIGGER_PID_KD        3.0f       /* 拨盘速度环 Kd */
 #define TRIGGER_PID_MAX_OUT   12000.0f   /* 拨盘输出电流限幅 */
-#define TRIGGER_PID_MAX_IOUT  5000.0f   /* 拨盘积分限幅（0 = 不限幅） */
+#define TRIGGER_PID_MAX_IOUT  500.0f   /* 拨盘积分限幅（0 = 不限幅） */
 
 /* 卡弹判断：起转后先等 TRIGGER_WAIT_TICKS 拍不判卡弹；之后若转速高于 STALL_RPM
  * （注意拨弹方向是负转速，接近 0 说明没转起来），连续 STALL_TICKS 拍则判一次卡弹并退弹。
