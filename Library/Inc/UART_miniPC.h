@@ -1,22 +1,31 @@
 /**
   * @file    UART_miniPC.h
-  * @brief   自瞄上位机通信（USART1 接收）
+  * @brief   自瞄上位机通信（USART1，PB7=RX / PA9=TX，115200 8N1，DMA 双缓冲）
   *
-  * 协议取自自瞄工程 tpid（英雄自瞄通信接口 v1.2 / v1.3），
-  * **单位已按自瞄侧新协议改为弧度**：
+  * 协议（源自 tpid，定长 14B，帧头帧尾定界，无 CRC）：
+  *   AA 55 | CMD(1) | SEQ(1) | LEN=8 | DATA(8B) | FF
   *
-  *   帧结构：帧头 + 帧尾定界，无 CRC
-  *     AA 55 | CMD(1) | SEQ(1) | LEN=8 | 数据(8) | 0xFF      整帧 14B
+  * 角度编码（上下行一致）：int16 小端，1 LSB = 1e-4 rad。
   *
-  *   host -> MCU  CMD=0x01（20~30Hz）
-  *     yaw   (float32, rad, 相对角)
-  *     pitch (float32, rad, 相对角)
-  *     fire  (uint8, 单发请求)
-  *     flags (uint8, bit0=request_arm bit1=host_ready bit2=debug)
-  *     reserved(2B, 0)
+  *   下行 CMD=0x01 目标帧（括号内为帧内字节偏移）：
+  *     yaw   int16 (5..6)    横向增量 delta，弧度
+  *     pitch int16 (7..8)    纵向增量 delta，弧度（协议"上正下负"）
+  *     fire  uint8 (9)       1=请求单发
+  *     flags uint8 (10)      bit0=request_arm  bit1=host_ready  bit2=debug
+  *     保留  (11..12)
   *
-  * 说明：原 tpid 协议里这两个字段是 int16 的 0.01°；自瞄侧会改成弧度发，
-  * 所以这里直接按 float32 弧度解析，不再做 0.01° 换算。
+  *   上行 CMD=0x81 状态帧（10ms 周期回发，100Hz）：
+  *     yaw   int16 (5..6)    编码器 yaw 真实角（弧度）
+  *     pitch int16 (7..8)    编码器 pitch 真实角（弧度）
+  *     status(9)             UART_MINIPC_ST_*
+  *     fault(10)             UART_MINIPC_FAULT_*
+  *     mcu_ms uint16 (11..12) 发送时间戳低 16 位
+  *
+  * 调用约定：
+  *   1. Data_Task 开头调 miniPC_Init()，每拍循环调 miniPC_PollTask()（解析 + 回发状态帧）；
+  *   2. 控制任务填 miniPC_set_state(...) 更新上报的编码器角度与状态；
+  *   3. 目标为"增量"语义：frame_seq 变化时累加 yaw_abs / pitch_abs，
+  *      在线状态用 miniPC_target_online(now) 判断（看门狗 300ms）。
   */
 #ifndef UART_MINIPC
 #define UART_MINIPC
@@ -25,35 +34,45 @@
 #include "fifo.h"
 #include "referee.h"
 
-/* ---------------- 协议 1：平射（帧头帧尾定界，无 CRC） ---------------- */
+/* ---------------- 帧格式 ---------------- */
 #define UART_MINIPC_FRAME_LEN        14        /* AA55 + CMD + SEQ + LEN + 8B数据 + FF */
 #define UART_MINIPC_PAYLOAD_LEN      8
 #define UART_MINIPC_HEAD0            0xAA
 #define UART_MINIPC_HEAD1            0x55
 #define UART_MINIPC_TAIL             0xFF
-#define UART_MINIPC_CMD_TARGET       0x01      /* 算法 -> 电控 目标帧 */
-#define UART_MINIPC_CMD_STATE        0x81      /* 电控 -> 算法 状态帧 */
 #define UART_MINIPC_TAIL_OFF         13        /* 帧尾偏移 */
 
-/* 看门狗：超时没收到目标帧就认为自瞄离线 */
+#define UART_MINIPC_CMD_TARGET       0x01      /* 算法 -> 电控：目标帧 */
+#define UART_MINIPC_CMD_STATE        0x81      /* 电控 -> 算法：状态帧 */
+
+/* 载荷在帧内的绝对偏移（下行/上行同位置字段数值相同，语义见注释） */
+#define UART_MINIPC_OFF_YAW          5
+#define UART_MINIPC_OFF_PITCH        7
+#define UART_MINIPC_OFF_FIRE         9
+#define UART_MINIPC_OFF_FLAGS        10
+#define UART_MINIPC_OFF_STATUS       9
+#define UART_MINIPC_OFF_FAULT        10
+#define UART_MINIPC_OFF_MS           11
+
+/* 目标帧看门狗：超时未收到合法目标帧即判自瞄离线 */
 #define UART_MINIPC_WATCHDOG_MS      300
 
-/* 角度格式：int16 小端，1 LSB = 1e-4 rad（双向都是） */
+/* 角度格式：int16 小端，1 LSB = 1e-4 rad（双向） */
 #define UART_MINIPC_ANG_LSB          0.0001f
 #define UART_MINIPC_ANG_RAW(x)       ((int16_t)((x) / UART_MINIPC_ANG_LSB))
 #define UART_MINIPC_ANG_RAD(raw)     ((float)(raw) * UART_MINIPC_ANG_LSB)
 
-/* 限位（弧度），与自瞄协议一致：yaw ±90°，pitch -30..45° */
-#define UART_MINIPC_YAW_LIMIT        1.5707963f  /* ±90° */
-#define UART_MINIPC_PITCH_MIN        (-0.5235988f) /* -30° */
-#define UART_MINIPC_PITCH_MAX        0.7853982f    /* +45° */
+/* 单帧载荷限幅（弧度）：yaw ±90°，pitch -30..45° */
+#define UART_MINIPC_YAW_LIMIT        1.5707963f
+#define UART_MINIPC_PITCH_MIN        (-0.5235988f)
+#define UART_MINIPC_PITCH_MAX        0.7853982f
 
 /* host flags 位定义 */
 #define UART_MINIPC_FLAG_REQUEST_ARM 0x01
 #define UART_MINIPC_FLAG_HOST_READY  0x02
 #define UART_MINIPC_FLAG_DEBUG       0x04
 
-/* 状态帧 status 位定义（电控 -> 算法） */
+/* 状态帧 status 位定义 */
 #define UART_MINIPC_ST_READY         0x01
 #define UART_MINIPC_ST_FIRING        0x02
 #define UART_MINIPC_ST_FAULT         0x04
@@ -68,38 +87,22 @@
 #define UART_MINIPC_FAULT_LIMIT      4
 #define UART_MINIPC_FAULT_OTHER      5
 
-/* 上行状态帧周期（建议 100Hz，文档也写 100Hz） */
+/* 上行状态帧周期：10ms = 100Hz */
 #define UART_MINIPC_STATE_PERIOD_MS  10
 
-/* 自瞄目标（给控制层用）
- *
- * 注意：yaw_abs / pitch_abs 是**相对角**（相对"收到这一帧时的电机位置"），
- * 单位**弧度**（自瞄侧已改成弧度发）。
- * 所以控制层必须：
- *   1. 在 frame_seq 变化时（收到新帧）记录一次基准 = 当前电机位置；
- *   2. 之后一直用 基准 + 自瞄角 作为目标，直到下一帧到来。
- * 否则每拍都重新加一次"当前 + 角度"会一直累加（失控）。
- */
+/** 下行目标：增量语义（单位 rad），由控制层累加 */
 typedef struct
 {
-    float    yaw_abs;      /* rad，相对角的 yaw 偏移 */
-    float    pitch_abs;    /* rad，相对角的 pitch 偏移 */
+    float    yaw_abs;      /* 本帧 yaw 增量 */
+    float    pitch_abs;    /* 本帧 pitch 增量（协议方向，控制层决定符号） */
     uint8_t  fire;         /* 1=请求单发 */
     uint8_t  flags;        /* UART_MINIPC_FLAG_* */
-    uint32_t rx_ms;        /* 最近一次收到合法帧的时刻 */
-    uint8_t  valid;        /* 是否曾收到过合法帧 */
-    uint32_t frame_seq;    /* 每收到一帧 +1，控制层据此识别"新帧" */
-    uint8_t  proto_seq;    /* 最近一帧的协议 SEQ，用于去重（重复帧不累加） */
+    uint32_t rx_ms;        /* 最近一次合法帧的 HAL_GetTick() */
+    uint8_t  valid;        /* 是否曾收到过合法目标帧 */
+    uint32_t frame_seq;    /* 每解析一帧合法目标 +1，控制层据此识别新帧 */
 } data_miniPC_aim_t;
 
-/* 上行状态帧（电控 -> 算法）的负载
- * 角度格式同下行：int16 小端，1 LSB = 1e-4 rad。
- *   offset 5..6 : yaw   (int16)
- *   offset 7..8 : pitch (int16)
- *   offset 9    : status (UART_MINIPC_ST_*)
- *   offset 10   : fault  (UART_MINIPC_FAULT_*)
- *   offset 11..12: mcu_ms (uint16)
- */
+/** 上行状态内容：由控制层填写，驱动层负责编码发送 */
 typedef struct
 {
     float    yaw;      /* rad，编码器 yaw 真实角 */
@@ -108,28 +111,17 @@ typedef struct
     uint8_t  fault;    /* UART_MINIPC_FAULT_* */
 } data_miniPC_state_t;
 
-/* 接收缓冲 */
+/* 接收双缓冲长度 / 发送缓冲长度 */
 #define UART_RX_BUF_LENGHT           40
 #define UART_TX_BUF_LENGHT           256
 
 extern data_miniPC_aim_t   data_miniPC_aim;
 extern data_miniPC_state_t data_miniPC_state;
 
-void miniPC_Init(void);
-void miniPC_PollTask(void);
-void uart_miniPC_Init(uint8_t *rx1_buf, uint8_t *rx2_buf, uint16_t dma_buf_num);
-void uart_miniPC_unpack_data(int n);
-
-/* 目标帧是否在线（看门狗） */
+void    miniPC_Init(void);
+void    miniPC_PollTask(void);
 uint8_t miniPC_target_online(uint32_t now_ms);
-
-/**
-  * @brief 控制层填状态帧（编码器弧度真实角 + status/fault）
-  * @note  在 Gimbal 任务里每周期调用一次即可；发送由 miniPC_PollTask 按周期做。
-  */
-void miniPC_set_state(float yaw_rad, float pitch_rad, uint8_t status, uint8_t fault);
-
-/** @brief 手动发一次状态帧（一般不用调，PollTask 会按周期自动发）。 */
-void uart_miniPC_send_state(void);
+void    miniPC_set_state(float yaw_rad, float pitch_rad, uint8_t status, uint8_t fault);
+void    uart_miniPC_send_state(void);   /* 立即发一帧状态（底层空闲才发）；周期发送由 PollTask 做 */
 
 #endif
