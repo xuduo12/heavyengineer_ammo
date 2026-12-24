@@ -106,7 +106,7 @@
 #define TRIGGER_WAIT_TICKS    (500 / AMMO_PERIOD_MS)  /* 起转 500ms 后再开始判卡弹（250 拍） */
 #define TRIGGER_BACK_TICKS    (500 / AMMO_PERIOD_MS)  /* 每次退弹持续 500ms（250 拍） */
 #define TRIGGER_STALL_RPM     (-30)                   /* 拨弹转速高于 -30 rpm 视为转不动 */
-#define TRIGGER_STALL_TICKS   (30 / AMMO_PERIOD_MS)   /* 连续 30ms 满足才确认卡弹（15 拍） */
+#define TRIGGER_STALL_TICKS   (100 / AMMO_PERIOD_MS)   /* 连续 100ms 满足才确认卡弹（50 拍） */
 #define TRIGGER_STALL_MAX     3                       /* 连续卡弹退弹 3 次后停车保护 */
 
 /* 摩擦轮数组：由顶部速度/方向宏填进来，顺序严格对应下标 [0]~[5]（不要调换顺序） */
