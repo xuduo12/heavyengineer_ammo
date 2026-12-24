@@ -18,3 +18,7 @@ __pycache__/
 # 系统
 Thumbs.db
 .DS_Store
+
+# 调试采集日志与移植参考工程（不纳入版本同步）
+emberprobe-live-*.csv
+自瞄/
