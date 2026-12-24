@@ -52,7 +52,9 @@
 
 /* USER CODE END Variables */
 osThreadId INSTaskHandle;
+osThreadId ChassisTaskHandle;
 osThreadId DataTaskHandle;
+osThreadId StatusTaskHandle;
 osThreadId GimbalTaskHandle;
 osThreadId AmmoTaskHandle;
 
@@ -62,7 +64,9 @@ osThreadId AmmoTaskHandle;
 /* USER CODE END FunctionPrototypes */
 
 void INS_Task(void const * argument);
+void Chassis_Task(void const * argument);
 void Data_Task(void const * argument);
+void Status_Task(void const * argument);
 void Gimbal_Task(void const * argument);
 void Ammo_Task(void const * argument);
 
@@ -126,13 +130,20 @@ void MX_FREERTOS_Init(void) {
   /* add queues, ... */
   /* USER CODE END RTOS_QUEUES */
 
-  /* Create the thread(s) —— osThreadDef 栈参数单位为“字(4字节)”：1024 字 = 4096 字节
-   * ChassisTask / StatusTask 均为无业务实现的占位空循环，已删除以省栈与 TCB */
+  /* Create the thread(s) —— osThreadDef 栈参数单位为“字(4字节)”：1024 字 = 4096 字节 */
   osThreadDef(INSTask, INS_Task, osPriorityBelowNormal, 0, 1024);
   INSTaskHandle = osThreadCreate(osThread(INSTask), NULL);
 
+  /* Chassis 预留：栈参数 256 字(1024B)，create 已注释不建实例（不占堆），启用时解开注释 */
+  osThreadDef(ChassisTask, Chassis_Task, osPriorityBelowNormal, 0, 256);
+  /* ChassisTaskHandle = osThreadCreate(osThread(ChassisTask), NULL); */
+
   osThreadDef(DataTask, Data_Task, osPriorityAboveNormal, 0, 1024);
   DataTaskHandle = osThreadCreate(osThread(DataTask), NULL);
+
+  /* Status 预留：栈参数 256 字(1024B)，create 已注释不建实例（不占堆），启用时解开注释 */
+  osThreadDef(StatusTask, Status_Task, osPriorityAboveNormal, 0, 256);
+  /* StatusTaskHandle = osThreadCreate(osThread(StatusTask), NULL); */
 
   osThreadDef(GimbalTask, Gimbal_Task, osPriorityAboveNormal, 0, 1024);
   GimbalTaskHandle = osThreadCreate(osThread(GimbalTask), NULL);
@@ -182,6 +193,24 @@ __weak void Chassis_Task(void const * argument)
   /* USER CODE END Chassis_Task */
 }
 
+/* USER CODE BEGIN Header_Chassis_Task */
+/**
+* @brief Function implementing the ChassisTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_Chassis_Task */
+__weak void Chassis_Task(void const * argument)
+{
+  /* USER CODE BEGIN Chassis_Task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(10);
+  }
+  /* USER CODE END Chassis_Task */
+}
+
 /* USER CODE BEGIN Header_Data_Task */
 /**
 * @brief Function implementing the DataTask thread.
@@ -198,6 +227,24 @@ __weak void Data_Task(void const * argument)
     osDelay(10);
   }
   /* USER CODE END Data_Task */
+}
+
+/* USER CODE BEGIN Header_Status_Task */
+/**
+* @brief Function implementing the StatusTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_Status_Task */
+__weak void Status_Task(void const * argument)
+{
+  /* USER CODE BEGIN Status_Task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(10);
+  }
+  /* USER CODE END Status_Task */
 }
 
 /* USER CODE BEGIN Header_Status_Task */
