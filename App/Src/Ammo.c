@@ -25,7 +25,7 @@
   *   0 = 停转     -> 摩擦轮、拨盘全部发 0 电流，PID/ADRC 清零
   *   2 = 起轮/待发 -> 代码里目前与 0 相同（不转）；拨轮 2 挡位的逻辑未启用
   *   1 = 发射     -> 摩擦轮先转到各自设定转速；前 2 秒（TRIGGER_DELAY_START_MS）拨盘不转，
- *                   满 2 秒摩擦轮起转后，拨盘才按 TRIGGER_SHOOT_RPM（-1000 rpm）正转拨弹
+ *                   满 2 秒摩擦轮起转后，拨盘才按 TRIGGER_SHOOT_RPM（-600 rpm）正转拨弹
   *
   * 发弹检测原理：弹丸经过摩擦轮瞬间会把轮子转速拉低一点（"掉速"）。
   *   CAN 中断里实时算"滤波转速 - 原始转速"的差值峰值，本任务每拍读取；
@@ -49,7 +49,7 @@
  * ========================================================================== */
 
 /* ---- 1. 拨盘转速（rpm，直接填带符号数：负值 = 正常拨弹方向）---- */
-#define TRIGGER_SHOOT_RPM     (-1000)  /* 正常拨弹目标转速（rpm） */
+#define TRIGGER_SHOOT_RPM     (-600)  /* 正常拨弹目标转速（rpm） */
 #define TRIGGER_BACK_RPM      (600)    /* 卡弹后退弹的倒转目标转速（rpm） */
 #define TRIGGER_DELAY_START_MS (2000)  /* 进入发射状态后，摩擦轮先转这么久(ms)，拨盘才开始转 */
 
@@ -64,12 +64,12 @@
 // #define AMMO1UP_RPM           4984.8f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
 // #define AMMO1LEFT_RPM         4830.6f   /* ammo1left  [4] 0x205 基准转速 */
 // #define AMMO1RIGHT_RPM        4830.6f   /* ammo1right [5] 0x206 基准转速 */
-#define AMMO2UP_RPM           4300.0f   /* ammo2up    [0] 0x201 基准转速 */
+#define AMMO2UP_RPM           4400.0f   /* ammo2up    [0] 0x201 基准转速 */
 #define AMMO2LEFT_RPM         4200.0f   /* ammo2left  [1] 0x202 基准转速 */
 #define AMMO2RIGHT_RPM        4200.0f   /* ammo2right [2] 0x203 基准转速 */
-#define AMMO1UP_RPM           4100.0f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
-#define AMMO1LEFT_RPM         4000.0f   /* ammo1left  [4] 0x205 基准转速 */
-#define AMMO1RIGHT_RPM        4000.0f   /* ammo1right [5] 0x206 基准转速 */
+#define AMMO1UP_RPM           4200.0f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
+#define AMMO1LEFT_RPM         3900.0f   /* ammo1left  [4] 0x205 基准转速 */
+#define AMMO1RIGHT_RPM        3900.0f   /* ammo1right [5] 0x206 基准转速 */
 /* 摩擦轮安装方向：+1.0f 与电机正方向一致，-1.0f 取反（对射的左右轮转向相反就靠这里调）。
  * 最终下发给速度环的目标转速 = 安装方向_SIGN * (基准转速_RPM + 发数补偿量) */
 #define AMMO2UP_SIGN          1.0f
@@ -94,7 +94,7 @@
 #define USE_ADRC              0          /* 摩擦轮速度环算法：1 = 用 ADRC（改这里需把上面 USE_PID 设 0） */
 
 /* ---- 拨盘速度环 PID 与卡弹判定参数 ---- */
-#define TRIGGER_PID_KP        22.0f      /* 拨盘速度环 Kp */
+#define TRIGGER_PID_KP        20.0f      /* 拨盘速度环 Kp */
 #define TRIGGER_PID_KI        3.0f       /* 拨盘速度环 Ki */
 #define TRIGGER_PID_KD        2.5f       /* 拨盘速度环 Kd */
 #define TRIGGER_PID_MAX_OUT   16384.0f   /* 拨盘输出电流限幅 */
@@ -150,12 +150,12 @@ pid_type_def  ammo_vel_pid[AMMO_MOTOR_NUM];   /* 6 路摩擦轮 PID 控制器实
 ADRC_type_def ammo_vel_adrc[AMMO_MOTOR_NUM];  /* 6 路摩擦轮 ADRC 控制器实例（USE_PID=1 时未使用） */
 
 /* 摩擦轮 PID 参数 {Kp, Ki, Kd}：命名与上面转速宏对应；顺序见 PID_init 调用处 */
-fp32 ammo2up_PID[3]    = {1.8f, 0.007f, 0.2f};
-fp32 ammo2left_PID[3]  = {1.8f, 0.007f, 0.2f};
-fp32 ammo2right_PID[3] = {1.8f, 0.007f, 0.2f};
-fp32 ammo1up_PID[3]    = {1.8f, 0.007f, 0.2f};
-fp32 ammo1left_PID[3]  = {1.8f, 0.007f, 0.2f};
-fp32 ammo1right_PID[3] = {1.8f, 0.007f, 0.2f};
+fp32 ammo2up_PID[3]    = {1.8f, 0.009f, 0.2f};
+fp32 ammo2left_PID[3]  = {1.8f, 0.009f, 0.2f};
+fp32 ammo2right_PID[3] = {1.8f, 0.009f, 0.2f};
+fp32 ammo1up_PID[3]    = {1.8f, 0.009f, 0.2f};
+fp32 ammo1left_PID[3]  = {1.8f, 0.009f, 0.2f};
+fp32 ammo1right_PID[3] = {1.8f, 0.009f, 0.2f};
 
 #define AMMO_PID_MAX_OUT    5000.0f   /* 摩擦轮 PID 输出电流限幅 */
 #define AMMO_PID_MAX_IOUT   450.0f    /* 摩擦轮 PID 积分限幅 */
