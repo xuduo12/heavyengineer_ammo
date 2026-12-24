@@ -468,7 +468,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
     }
 
     /* 0x1FF 第 3 槽对应拨盘（反馈 0x207），其余槽填 0 */
-    DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, out, 0);
+    DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, (int16_t)out, 0);
 }
 
 /* ==========================================================================
