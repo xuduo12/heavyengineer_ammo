@@ -6,6 +6,7 @@
 #include "referee.h"
 
 void usart_printf(UART_HandleTypeDef *huart, const char *fmt, ...);
+void RtosMemMonitor_Update(void);   /* 刷新 FreeRTOS 栈/堆余量调试变量（freertos.c 实现） */
 
 
 #endif

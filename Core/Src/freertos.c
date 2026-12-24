@@ -52,9 +52,7 @@
 
 /* USER CODE END Variables */
 osThreadId INSTaskHandle;
-osThreadId ChassisTaskHandle;
 osThreadId DataTaskHandle;
-osThreadId StatusTaskHandle;
 osThreadId GimbalTaskHandle;
 osThreadId AmmoTaskHandle;
 
@@ -64,9 +62,7 @@ osThreadId AmmoTaskHandle;
 /* USER CODE END FunctionPrototypes */
 
 void INS_Task(void const * argument);
-void Chassis_Task(void const * argument);
 void Data_Task(void const * argument);
-void Status_Task(void const * argument);
 void Gimbal_Task(void const * argument);
 void Ammo_Task(void const * argument);
 
@@ -130,28 +126,17 @@ void MX_FREERTOS_Init(void) {
   /* add queues, ... */
   /* USER CODE END RTOS_QUEUES */
 
-  /* Create the thread(s) */
-  /* definition and creation of INSTask */
+  /* Create the thread(s) —— osThreadDef 栈参数单位为“字(4字节)”：1024 字 = 4096 字节
+   * ChassisTask / StatusTask 均为无业务实现的占位空循环，已删除以省栈与 TCB */
   osThreadDef(INSTask, INS_Task, osPriorityBelowNormal, 0, 1024);
   INSTaskHandle = osThreadCreate(osThread(INSTask), NULL);
 
-  /* definition and creation of ChassisTask */
-  osThreadDef(ChassisTask, Chassis_Task, osPriorityBelowNormal, 0, 256);
-  ChassisTaskHandle = osThreadCreate(osThread(ChassisTask), NULL);
-
-  /* definition and creation of DataTask */
   osThreadDef(DataTask, Data_Task, osPriorityAboveNormal, 0, 1024);
   DataTaskHandle = osThreadCreate(osThread(DataTask), NULL);
 
-  /* definition and creation of StatusTask */
-  osThreadDef(StatusTask, Status_Task, osPriorityAboveNormal, 0, 512);
-  StatusTaskHandle = osThreadCreate(osThread(StatusTask), NULL);
-
-  /* definition and creation of GimbalTask */
-  osThreadDef(GimbalTask, Gimbal_Task, osPriorityAboveNormal, 0, 2048);
+  osThreadDef(GimbalTask, Gimbal_Task, osPriorityAboveNormal, 0, 1024);
   GimbalTaskHandle = osThreadCreate(osThread(GimbalTask), NULL);
 
-  /* definition and creation of AmmoTask */
   osThreadDef(AmmoTask, Ammo_Task, osPriorityHigh, 0, 1024);
   AmmoTaskHandle = osThreadCreate(osThread(AmmoTask), NULL);
 
@@ -271,5 +256,45 @@ __weak void Ammo_Task(void const * argument)
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
+
+/**
+ * @brief 栈溢出钩子：卡死并关中断，便于调试器断点直接看到越界的任务名 pcTaskName
+ */
+void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
+{
+  (void)xTask;
+  (void)pcTaskName;
+  taskDISABLE_INTERRUPTS();
+  for(;;);
+}
+
+/**
+ * @brief pvPortMalloc 失败钩子：卡死暴露堆不足
+ */
+void vApplicationMallocFailedHook(void)
+{
+  taskDISABLE_INTERRUPTS();
+  for(;;);
+}
+
+/* 供 EmberProbe / 调试器读取的实测余量（由 Data_Task 每 1s 调用 RtosMemMonitor_Update 刷新） */
+volatile uint32_t dbg_stack_hwm_words[4]  = {0};  /* 最小剩余栈(字)，下标：[0]INS [1]Data [2]Gimbal [3]Ammo */
+volatile uint32_t dbg_free_heap_bytes     = 0;    /* 当前剩余堆字节 */
+volatile uint32_t dbg_min_free_heap_bytes = 0;    /* 历史最小剩余堆字节 */
+
+void RtosMemMonitor_Update(void)
+{
+  const TaskHandle_t handles[4] = {
+    (TaskHandle_t)INSTaskHandle, (TaskHandle_t)DataTaskHandle,
+    (TaskHandle_t)GimbalTaskHandle, (TaskHandle_t)AmmoTaskHandle
+  };
+  for (unsigned i = 0; i < 4; i++)
+  {
+    if (handles[i] != NULL)
+      dbg_stack_hwm_words[i] = (uint32_t)uxTaskGetStackHighWaterMark(handles[i]);
+  }
+  dbg_free_heap_bytes     = (uint32_t)xPortGetFreeHeapSize();
+  dbg_min_free_heap_bytes = (uint32_t)xPortGetMinimumEverFreeHeapSize();
+}
 
 /* USER CODE END Application */

@@ -208,6 +208,7 @@ static void Gimbal_OnModeChanged(gimbal_mode_e prev_mode)
 
     yaw_pos0    = 0.0f;      /* 目标 = 0 弧度 */
     yaw_inited  = 1;         /* 防止 YawZeroInit 覆盖回当前位置 */
+    GIMBAL_RC.angle_yaw = 0.0f;
     SetYawStickDeg(0.0f);
 }
 

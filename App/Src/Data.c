@@ -49,6 +49,7 @@ void Data_Task(void const * argument)
 
     /* 统一 1ms 基准 + 分频: 每 DATA_TICK_DIV 拍执行一次(200Hz) */
     uint8_t tick_div = 0;
+    uint8_t mon_div  = 0;
 
     while (1)
     {
@@ -71,6 +72,13 @@ void Data_Task(void const * argument)
         Link_Service(HAL_GetTick());
         /* 收 0x510 命令 + 发 0x511 反馈(内部已调用 build_feedback) */
         Link_Update(HAL_GetTick());
+
+        /* FreeRTOS 栈/堆余量监控：每 200 拍(1s) 刷新一次，EmberProbe 可看 dbg_* 变量 */
+        if (++mon_div >= 200)
+        {
+            mon_div = 0;
+            RtosMemMonitor_Update();
+        }
 
         osDelay(1);   /* 1ms 基准, 由 tick_div 分频到 5ms */
     }
