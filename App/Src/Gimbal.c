@@ -46,10 +46,10 @@
 /* ==========================================================================
  * 自瞄 MIT 增益（已实测调参，数值勿随意改；-7.4 为 0x1 重力补偿前馈）
  * ========================================================================== */
-#define AIM_PITCH_KP      90.0f
+#define AIM_PITCH_KP      .0f
 #define AIM_PITCH_KD       2.8f
 #define AIM_PITCH_GRAV    (-7.4f)
-#define AIM_YAW_KP        65.0f
+#define AIM_YAW_KP        45.0f
 #define AIM_YAW_KD         3.5f
 
 #define DEG2RAD           (3.14159265f / 180.0f)
