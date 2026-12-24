@@ -64,10 +64,10 @@
 // #define AMMO1UP_RPM           4984.8f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
 // #define AMMO1LEFT_RPM         4830.6f   /* ammo1left  [4] 0x205 基准转速 */
 // #define AMMO1RIGHT_RPM        4830.6f   /* ammo1right [5] 0x206 基准转速 */
-#define AMMO2UP_RPM           3900.0f   /* ammo2up    [0] 0x201 基准转速 */
-#define AMMO2LEFT_RPM         3800.0f   /* ammo2left  [1] 0x202 基准转速 */
-#define AMMO2RIGHT_RPM        3800.0f   /* ammo2right [2] 0x203 基准转速 */
-#define AMMO1UP_RPM           3600.0f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
+#define AMMO2UP_RPM           4300.0f   /* ammo2up    [0] 0x201 基准转速 */
+#define AMMO2LEFT_RPM         4200.0f   /* ammo2left  [1] 0x202 基准转速 */
+#define AMMO2RIGHT_RPM        4200.0f   /* ammo2right [2] 0x203 基准转速 */
+#define AMMO1UP_RPM           300.0f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
 #define AMMO1LEFT_RPM         3500.0f   /* ammo1left  [4] 0x205 基准转速 */
 #define AMMO1RIGHT_RPM        3500.0f   /* ammo1right [5] 0x206 基准转速 */
 /* 摩擦轮安装方向：+1.0f 与电机正方向一致，-1.0f 取反（对射的左右轮转向相反就靠这里调）。
