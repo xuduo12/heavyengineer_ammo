@@ -49,8 +49,8 @@
  * ========================================================================== */
 
 /* ---- 1. 拨盘转速（rpm，直接填带符号数：负值 = 正常拨弹方向）---- */
-#define TRIGGER_SHOOT_RPM     (0)  /* 正常拨弹目标转速（rpm） */
-#define TRIGGER_BACK_RPM      (0)    /* 卡弹后退弹的倒转目标转速（rpm） */
+#define TRIGGER_SHOOT_RPM     (-400)  /* 正常拨弹目标转速（rpm） */
+#define TRIGGER_BACK_RPM      (400)    /* 卡弹后退弹的倒转目标转速（rpm） */
 #define TRIGGER_DELAY_START_MS (2500)  /* 进入发射状态后，摩擦轮先转这么久(ms)，拨盘才开始转 */
 
 /* ---- 2. 摩擦轮基准转速（rpm，填正数！转向正负由下面的 _SIGN 宏决定）----
