@@ -96,7 +96,7 @@
 /* ---- 拨盘速度环 PID 与卡弹判定参数 ---- */
 #define TRIGGER_PID_KP        20.0f      /* 拨盘速度环 Kp */
 #define TRIGGER_PID_KI        2.0f       /* 拨盘速度环 Ki */
-#define TRIGGER_PID_KD        2.5f       /* 拨盘速度环 Kd */
+#define TRIGGER_PID_KD        1.5f       /* 拨盘速度环 Kd */
 #define TRIGGER_PID_MAX_OUT   16384.0f   /* 拨盘输出电流限幅 */
 #define TRIGGER_PID_MAX_IOUT  12000.0f   /* 拨盘积分限幅（0 = 不限幅） */
 
