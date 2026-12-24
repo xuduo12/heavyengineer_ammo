@@ -238,8 +238,7 @@ void Ammo_Task(void const * argument)
     ADRC_Init(&ammo_vel_adrc[5], ADRC_VEL, 15.0f, 4.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
 
     /* 拨盘速度环初始化 */
-    PID_init(&trigger_pid, PID_DELTA, trigger_pid_param,
-             TRIGGER_PID_MAX_OUT, TRIGGER_PID_MAX_IOUT);
+    PID_init(&trigger_pid, PID_POSITION, trigger_pid_param, TRIGGER_PID_MAX_OUT, TRIGGER_PID_MAX_IOUT);
 
     static uint8_t last_ammo_state = 0xFF;   /* 上一拍的发射状态（初始 0xFF 确保首拍触发一次状态变化处理） */
     static float   last_lp_fc      = -1.0f;  /* 上一拍的低通截止频率（检测在线改参用） */
