@@ -50,6 +50,7 @@
 /* ---- 1. 拨盘转速（rpm，直接填带符号数：负值 = 正常拨弹方向）---- */
 #define TRIGGER_SHOOT_RPM     (-1000)  /* 正常拨弹目标转速（rpm） */
 #define TRIGGER_BACK_RPM      (600)    /* 卡弹后退弹的倒转目标转速（rpm） */
+#define TRIGGER_DELAY_START_MS (2000)  /* 进入发射状态后，摩擦轮先转这么久(ms)，拨盘才开始转 */
 
 /* ---- 2. 摩擦轮基准转速（rpm，填正数！转向正负由下面的 _SIGN 宏决定）----
  * 命名与下方 PID 参数数组 ammo2up_PID / ammo1up_PID 等完全一一对应：
@@ -167,7 +168,8 @@ uint16_t ammo_drop_count = 0;                   /* 累计发弹计数（停机�
 /* ---- 内部跨拍状态（只在各功能函数内部维护，外部不用关心） ---- */
 static uint16_t   shoot_flag_last_count = 0;   /* shoot_flag 上次看到的发弹计数 */
 static TickType_t shoot_flag_until      = 0;    /* shoot_flag 保持为 0 的截止时刻 */
-static TickType_t detect_blank_until    = 0;    /* 空转屏蔽期截止时刻 */
+static TickType_t detect_blank_until    = 0;    /* 空转屏蔽期截止时刻（只控制发弹计数，不控制拨盘） */
+static TickType_t trigger_delay_until   = 0;    /* 拨盘延迟启动的截止时刻（在这之前拨盘不转） */
 static TickType_t last_shot_tick        = 0;    /* 上一发打出的时刻 */
 static TickType_t rearm_quiet_since     = 0;    /* 开始"掉幅已回落"计时的时刻 */
 static uint8_t    shot_armed            = 1;    /* 1=当前允许计数下一发，0=等待回落恢复中 */
@@ -267,13 +269,15 @@ void Ammo_Task(void const * argument)
         float dip_peak[AMMO_MOTOR_NUM];
         Ammo_TakeDipPeak(dip_peak);
 
-        /* ---- 3. 刚进入 status_ammo == 1 时：重置发弹记录并开始 6 秒起轮空转屏蔽 ---- */
+        /* ---- 3. 刚进入 status_ammo == 1 时：重置发弹记录、记拨盘延迟启动时刻 ---- */
         if (GIMBAL_RC.status_ammo != last_ammo_state)
         {
             last_ammo_state = GIMBAL_RC.status_ammo;
             if (last_ammo_state == 1)
             {
                 Ammo_DropDetect_Arm();
+                /* 摩擦轮先转 TRIGGER_DELAY_START_MS（默认 2 秒），到点后拨盘才启动 */
+                trigger_delay_until = xTaskGetTickCount() + pdMS_TO_TICKS(TRIGGER_DELAY_START_MS);
             }
         }
 
@@ -378,8 +382,10 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
 {
     int16_t out = 0;
 
-    /* 非发射状态：拨盘停转并把所有计数清零 */
-    if (ammo_status != 1)
+    /* 以下两种情况拨盘都保持不转并复位状态：
+     *   1) 非发射状态（ammo_status != 1）
+     *   2) 摩擦轮刚起转的前 TRIGGER_DELAY_START_MS 内（还没到 trigger_delay_until） */
+    if (ammo_status != 1 || (int32_t)(xTaskGetTickCount() - trigger_delay_until) < 0)
     {
         PID_clear(&trigger_pid);
         trigger_state     = TRIGGER_IDLE;
