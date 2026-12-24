@@ -47,13 +47,6 @@ void INS_Task(void const * argument)
 	}
 }
 
-static float INS_WrapToPm180(float angle)
-{
-	angle = fmodf(angle + 180.0f, 360.0f);
-	if (angle < 0.0f) angle += 360.0f;
-	return angle - 180.0f;
-}
-
 void INS_UpdateDataIns(const float gyro[3], const float accel[3])
 {
 	data_ins.gyro_roll  = gyro[0];
