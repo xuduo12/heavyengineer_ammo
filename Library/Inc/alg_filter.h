@@ -1,8 +1,6 @@
 #ifndef ALG_FILTER_H
 #define ALG_FILTER_H
-#define ARM_MATH_CM4
-#define __FPU_PRESENT 1
-#include "arm_math.h"
+#include "stm32f4xx.h"   /* 设备头：提供 __FPU_PRESENT=1U 并加载 core_cm4.h（先于此处不手写宏，避免重定义） */
 #include "arm_math.h"
 #include "FreeRTOS.h"
 typedef struct {
