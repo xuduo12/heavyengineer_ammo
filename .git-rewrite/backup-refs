@@ -1,6 +1,0 @@
-8d26ead844201253a074d212b6de0fb79ac1af48 commit	refs/heads/backup-before-rewrite
-865d746a4ba03aa1ac950574901b2b779fccfba7 commit	refs/heads/backup/pre-rewrite
-142dcbef1e3ffd6ebc2597ae326591f3bc3c9a94 commit	refs/heads/main
-37a9e9d42f56046cea561d74d05ff983de74b7bc commit	refs/remotes/origin/HEAD
-bb5a89078a0d2dd1af08a7c1c2d29a2e1b84f6a5 commit	refs/remotes/origin/gimbal
-37a9e9d42f56046cea561d74d05ff983de74b7bc commit	refs/remotes/origin/main
