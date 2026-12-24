@@ -56,13 +56,18 @@
  *   ammo2up -> [0](0x201)   ammo2left -> [1](0x202)   ammo2right -> [2](0x203)
  *   ammo1up -> [3](0x204)   ammo1left -> [4](0x205)   ammo1right -> [5](0x206)
  */
-#define AMMO2UP_RPM           5138.9f   /* ammo2up    [0] 0x201 基准转速 */
-#define AMMO2LEFT_RPM         4984.8f   /* ammo2left  [1] 0x202 基准转速 */
-#define AMMO2RIGHT_RPM        4984.8f   /* ammo2right [2] 0x203 基准转速 */
+// #define AMMO2UP_RPM           5138.9f   /* ammo2up    [0] 0x201 基准转速 */
+// #define AMMO2LEFT_RPM         4984.8f   /* ammo2left  [1] 0x202 基准转速 */
+// #define AMMO2RIGHT_RPM        4984.8f   /* ammo2right [2] 0x203 基准转速 */
+// #define AMMO1UP_RPM           4984.8f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
+// #define AMMO1LEFT_RPM         4830.6f   /* ammo1left  [4] 0x205 基准转速 */
+// #define AMMO1RIGHT_RPM        4830.6f   /* ammo1right [5] 0x206 基准转速 */
+#define AMMO2UP_RPM           3000.0f   /* ammo2up    [0] 0x201 基准转速 */
+#define AMMO2LEFT_RPM         3000.0f   /* ammo2left  [1] 0x202 基准转速 */
+#define AMMO2RIGHT_RPM        3000.0f   /* ammo2right [2] 0x203 基准转速 */
 #define AMMO1UP_RPM           4984.8f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
 #define AMMO1LEFT_RPM         4830.6f   /* ammo1left  [4] 0x205 基准转速 */
 #define AMMO1RIGHT_RPM        4830.6f   /* ammo1right [5] 0x206 基准转速 */
-
 /* 摩擦轮安装方向：+1.0f 与电机正方向一致，-1.0f 取反（对射的左右轮转向相反就靠这里调）。
  * 最终下发给速度环的目标转速 = 安装方向_SIGN * (基准转速_RPM + 发数补偿量) */
 #define AMMO2UP_SIGN          1.0f
