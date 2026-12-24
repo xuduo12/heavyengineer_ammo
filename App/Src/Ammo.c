@@ -150,15 +150,15 @@ pid_type_def  ammo_vel_pid[AMMO_MOTOR_NUM];   /* 6 路摩擦轮 PID 控制器实
 ADRC_type_def ammo_vel_adrc[AMMO_MOTOR_NUM];  /* 6 路摩擦轮 ADRC 控制器实例（USE_PID=1 时未使用） */
 
 /* 摩擦轮 PID 参数 {Kp, Ki, Kd}：命名与上面转速宏对应；顺序见 PID_init 调用处 */
-fp32 ammo2up_PID[3]    = {1.7f, 0.007f, 0.2f};
-fp32 ammo2left_PID[3]  = {1.7f, 0.007f, 0.2f};
-fp32 ammo2right_PID[3] = {1.7f, 0.007f, 0.2f};
-fp32 ammo1up_PID[3]    = {1.7f, 0.007f, 0.2f};
-fp32 ammo1left_PID[3]  = {1.7f, 0.007f, 0.2f};
-fp32 ammo1right_PID[3] = {1.7f, 0.007f, 0.2f};
+fp32 ammo2up_PID[3]    = {1.8f, 0.007f, 0.2f};
+fp32 ammo2left_PID[3]  = {1.8f, 0.007f, 0.2f};
+fp32 ammo2right_PID[3] = {1.8f, 0.007f, 0.2f};
+fp32 ammo1up_PID[3]    = {1.8f, 0.007f, 0.2f};
+fp32 ammo1left_PID[3]  = {1.8f, 0.007f, 0.2f};
+fp32 ammo1right_PID[3] = {1.8f, 0.007f, 0.2f};
 
-#define AMMO_PID_MAX_OUT    4500.0f   /* 摩擦轮 PID 输出电流限幅 */
-#define AMMO_PID_MAX_IOUT   400.0f    /* 摩擦轮 PID 积分限幅 */
+#define AMMO_PID_MAX_OUT    5000.0f   /* 摩擦轮 PID 输出电流限幅 */
+#define AMMO_PID_MAX_IOUT   450.0f    /* 摩擦轮 PID 积分限幅 */
 
 float   ammo_speed_lpf[AMMO_MOTOR_NUM] = {0};   /* 控制实际使用的滤波后转速(rpm) */
 int16_t ammo_out[AMMO_MOTOR_NUM]       = {0};   /* 速度环输出的电流指令 */
