@@ -1,93 +1,148 @@
 /**
   * @file    Ammo.c
-  * @brief   发射任务: 六路摩擦轮速度环 + 拨盘(卡弹检测/退弹) + 发弹检测 + 发数补偿
+  * @brief   发射任务：6 路摩擦轮速度闭环 + 拨盘（正常拨弹/卡弹退弹）+ 发弹计数与转速补偿
   *
-  * 硬件分配:
-  *   摩擦轮 0x201~0x206 (CAN1), 控制帧 0x200(0~3) / 0x1FF(4~5)
-  *   拨盘   反馈 0x207     (CAN2), 控制帧 0x1FF 第 3 槽 (CAN2)
+  * --------------------------------------------------------------------------
+  * 一、硬件怎么接、CAN 帧怎么发
+  * --------------------------------------------------------------------------
+  * 摩擦轮（共 6 个，M3508 类电机，反馈 ID 0x201~0x206，挂在 CAN1）：
+  *   数组下标 i   电机反馈 ID   PID 参数名前缀    所属控制帧与槽位(CAN1)
+  *     [0]        0x201        ammo2up           0x200 第 1 槽
+  *     [1]        0x202        ammo2left         0x200 第 2 槽
+  *     [2]        0x203        ammo2right        0x200 第 3 槽
+  *     [3]        0x204        ammo1up           0x200 第 4 槽   ← 发弹检测看这一路
+  *     [4]        0x205        ammo1left         0x1FF 第 1 槽
+  *     [5]        0x206        ammo1right        0x1FF 第 2 槽
+  * 注：DJ_124_ctrl 一帧发 4 个槽，所以 [0..3] 走 0x200，[4..5] 走 0x1FF 的前两槽。
   *
-  * 激活条件: 只有 status_ammo == 1 时才驱动摩擦轮与拨盘, 其余状态全部停机。
+  * 拨盘（1 个电机，拨弹用的转盘，反馈 ID 0x207，挂在 CAN2）：
+  *   控制走 CAN2 的 0x1FF 第 3 槽，见 DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, out, 0)。
+  *
+  * --------------------------------------------------------------------------
+  * 二、发射是怎么工作的（看这一段就能懂流程）
+  * --------------------------------------------------------------------------
+  * 遥控器给出发射状态 GIMBAL_RC.status_ammo（定义在 Gimbal.h 的 GIMBAL_RC）：
+  *   0 = 停转     -> 摩擦轮、拨盘全部发 0 电流，PID/ADRC 清零
+  *   2 = 起轮/待发 -> 代码里目前与 0 相同（不转）；拨轮 2 挡位的逻辑未启用
+  *   1 = 发射     -> 摩擦轮转到各自设定转速，拨盘按 -1000 rpm 正转拨弹
+  *
+  * 发弹检测原理：弹丸经过摩擦轮瞬间会把轮子转速拉低一点（"掉速"）。
+  *   CAN 中断里实时算"滤波转速 - 原始转速"的差值峰值，本任务每拍读取；
+  *   掉幅超过 ammo_dip_trig_rpm 记为"打出一发"，并且要等掉幅回落一段时间后
+  *   才重新允许计数（滞回防抖，避免一发被数成两发）。
+  *
+  * 转速补偿：摩擦轮连续射击会因发热等原因导致弹速变化，每打一发给设定转速加
+  *   ammo_comp_step（默认 -2 rpm），超过 ammo_comp_window_ms 没打弹则补偿清零重来。
   */
 #include "Ammo.h"
 #include "chassis.h"
 #include "cmsis_os.h"
 #include "remote_control.h"
 #include "VT13_rc_ctrl.h"
-#include "Gimbal.h"      /* GIMBAL_RC 遥控器数据源宏 */
+#include "Gimbal.h"      /* GIMBAL_RC 遥控器数据源宏（status_ammo / status_gimbal） */
 #include "math.h"
 #include "ADRC.h"
 
 /* ==========================================================================
- * 可调参数
+ * ★★★ 日常改参数只看这一块：拨盘速度 + 摩擦轮速度 ★★★
  * ========================================================================== */
-#define AMMO_PERIOD_MS        2        /* 任务实际周期(ms), 500Hz */
-#define AMMO_TICK_DIV         2        /* 分频: 基准 1ms * 2 = 2ms */
-#define SHOOT_FLAG_HOLD_MS    4500     /* 检测到发弹后 shoot_flag 保持为 0 的时长 */
-#define MOTOR_FLT_FS_HZ       1000.0f  /* 转速滤波采样率(与 CAN 反馈率一致) */
-#define AMMO_ARM_BLANK_MS     6000     /* 切到发射状态后先空转, 期间不允许发弹(ms) */
-#define AMMO_DETECT_MOTOR     3        /* 发弹检测只看这一路(3 = 0x204 一级上轮) */
-#define AMMO_MOTOR_NUM        6        /* 摩擦轮总数 */
 
-#define USE_PID               1        /* 速度环算法选择: 1=PID, 0=ADRC */
-#define USE_ADRC              0
+/* ---- 1. 拨盘转速（rpm，直接填带符号数：负值 = 正常拨弹方向）---- */
+#define TRIGGER_SHOOT_RPM     (-1000)  /* 正常拨弹目标转速（rpm） */
+#define TRIGGER_BACK_RPM      (600)    /* 卡弹后退弹的倒转目标转速（rpm） */
 
-/* ---- 拨盘(0x207, CAN2) ---- */
-#define TRIGGER_PID_KP        20.0f    /* 拨盘速度环 Kp */
-#define TRIGGER_PID_KI        3.0f     /* 拨盘速度环 Ki */
-#define TRIGGER_PID_KD        2.5f     /* 拨盘速度环 Kd */
-#define TRIGGER_PID_MAX_OUT   16384.0f  /* 输出限幅 */
-#define TRIGGER_PID_MAX_IOUT  12000.0f     /* 积分限幅(0 = 无积分限幅) */
+/* ---- 2. 摩擦轮基准转速（rpm，填正数！转向正负由下面的 _SIGN 宏决定）----
+ * 命名与下方 PID 参数数组 ammo2up_PID / ammo1up_PID 等完全一一对应：
+ *   ammo2up -> [0](0x201)   ammo2left -> [1](0x202)   ammo2right -> [2](0x203)
+ *   ammo1up -> [3](0x204)   ammo1left -> [4](0x205)   ammo1right -> [5](0x206)
+ */
+#define AMMO2UP_RPM           5138.9f   /* ammo2up    [0] 0x201 基准转速 */
+#define AMMO2LEFT_RPM         4984.8f   /* ammo2left  [1] 0x202 基准转速 */
+#define AMMO2RIGHT_RPM        4984.8f   /* ammo2right [2] 0x203 基准转速 */
+#define AMMO1UP_RPM           4984.8f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
+#define AMMO1LEFT_RPM         4830.6f   /* ammo1left  [4] 0x205 基准转速 */
+#define AMMO1RIGHT_RPM        4830.6f   /* ammo1right [5] 0x206 基准转速 */
 
-#define TRIGGER_SHOOT_RPM     (-1000)  /* 正常拨弹转速(rpm, 负 = 拨弹方向) */
-#define TRIGGER_BACK_RPM      (600)    /* 退弹倒转转速(rpm) */
+/* 摩擦轮安装方向：+1.0f 与电机正方向一致，-1.0f 取反（对射的左右轮转向相反就靠这里调）。
+ * 最终下发给速度环的目标转速 = 安装方向_SIGN * (基准转速_RPM + 发数补偿量) */
+#define AMMO2UP_SIGN          1.0f
+#define AMMO2LEFT_SIGN       (-1.0f)
+#define AMMO2RIGHT_SIGN       1.0f
+#define AMMO1UP_SIGN          1.0f
+#define AMMO1LEFT_SIGN       (-1.0f)
+#define AMMO1RIGHT_SIGN       1.0f
 
-/* 拍数阈值: 注意拍长 = AMMO_PERIOD_MS(2ms), 不是原 Status.c 的 10ms
- * 原 50 拍 @10ms = 500ms, 这里换算成 500ms / 2ms = 250 拍 */
-#define TRIGGER_WAIT_TICKS    (500 / AMMO_PERIOD_MS)  /* 起转后等待 500ms 再判卡弹 */
-#define TRIGGER_BACK_TICKS    (500 / AMMO_PERIOD_MS)  /* 每次退弹持续 500ms */
-#define TRIGGER_STALL_RPM     (-40)    /* 转速高于此值视为卡弹 */
-#define TRIGGER_STALL_TICKS   (30 / AMMO_PERIOD_MS)   /* 连续 30ms 满足才判卡弹 */
-#define TRIGGER_STALL_MAX     3        /* 连续卡弹这么多次后停车保护 */
+/* ==========================================================================
+ * 其余可调参数（时间、PID/ADRC、补偿、滤波门限）
+ * ========================================================================== */
+#define AMMO_PERIOD_MS        2          /* 本任务控制周期（ms），即 500Hz（分频后每拍 2ms） */
+#define AMMO_TICK_DIV         2          /* 1ms 基准分频：每 2 拍执行一次 */
+#define SHOOT_FLAG_HOLD_MS    4500       /* 打出一发后 shoot_flag 保持 0 的时间（ms） */
+#define MOTOR_FLT_FS_HZ       1000.0f    /* 转速滤波采样率（Hz），与 CAN 反馈频率 1kHz 一致 */
+#define AMMO_ARM_BLANK_MS     6000       /* 刚进入发射状态后的空转屏蔽时间（ms），期间不算发弹 */
+#define AMMO_DETECT_MOTOR     3          /* 发弹检测用哪一路下标：3 = ammo1up(0x204) 一级上轮 */
+#define AMMO_MOTOR_NUM        6          /* 摩擦轮总数量 */
 
-/* 弹速-转速标定表(弹速 m/s : 转速 rpm), 供调参参考 */
-#if 0
-//3.0:937.5 3.1:968.3 ... 16.9:5262.2
-#endif
+#define USE_PID               1          /* 摩擦轮速度环算法：1 = 用 PID（当前生效） */
+#define USE_ADRC              0          /* 摩擦轮速度环算法：1 = 用 ADRC（改这里需把上面 USE_PID 设 0） */
 
-/* 六路摩擦轮基准转速(带符号, 由 ammo_set_sign 决定转向) */
-static const float ammo_set_base[AMMO_MOTOR_NUM] = {5138.9f, 4984.8f, 4984.8f, 4984.8f, 4830.6f, 4830.6f};
-/* 六路电机的安装方向: +1 与 base 同向, -1 反向 */
-static const float ammo_set_sign[AMMO_MOTOR_NUM] = {1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f};
+/* ---- 拨盘速度环 PID 与卡弹判定参数 ---- */
+#define TRIGGER_PID_KP        20.0f      /* 拨盘速度环 Kp */
+#define TRIGGER_PID_KI        3.0f       /* 拨盘速度环 Ki */
+#define TRIGGER_PID_KD        2.5f       /* 拨盘速度环 Kd */
+#define TRIGGER_PID_MAX_OUT   16384.0f   /* 拨盘输出电流限幅 */
+#define TRIGGER_PID_MAX_IOUT  12000.0f   /* 拨盘积分限幅（0 = 不限幅） */
 
-/* ---- 弹速补偿: 每打一发, 设定值加一步, 让弹速逐发往上走 ---- */
-volatile uint8_t  ammo_comp_en        = 1;                                         /* 总开关 */
-volatile float    ammo_comp_step[AMMO_MOTOR_NUM] = {-2.0f, -2.0f, -2.0f, -2.0f, -2.0f, -2.0f}; /* 每发增量 */
-volatile float    ammo_comp_max[AMMO_MOTOR_NUM]  = {500.0f, 500.0f, 500.0f, 500.0f, 500.0f, 500.0f}; /* 累积上限 */
-volatile uint16_t ammo_comp_window_ms = 2000;                                      /* 超时未打弹则基准复位(ms) */
-volatile float    ammo_comp[AMMO_MOTOR_NUM]      = {0};                            /* 当前累积补偿量 */
-static   TickType_t ammo_comp_last_tick = 0;                                       /* 上次补偿时刻 */
+/* 卡弹判断：起转后先等 TRIGGER_WAIT_TICKS 拍不判卡弹；之后若转速高于 STALL_RPM
+ * （注意拨弹方向是负转速，接近 0 说明没转起来），连续 STALL_TICKS 拍则判一次卡弹并退弹。
+ * 所有 XXX_TICKS 都是"拍数" = 毫秒数 / AMMO_PERIOD_MS(2ms)。 */
+#define TRIGGER_WAIT_TICKS    (500 / AMMO_PERIOD_MS)  /* 起转 500ms 后再开始判卡弹（250 拍） */
+#define TRIGGER_BACK_TICKS    (500 / AMMO_PERIOD_MS)  /* 每次退弹持续 500ms（250 拍） */
+#define TRIGGER_STALL_RPM     (-40)                   /* 拨弹转速高于 -40 rpm 视为转不动 */
+#define TRIGGER_STALL_TICKS   (30 / AMMO_PERIOD_MS)   /* 连续 30ms 满足才确认卡弹（15 拍） */
+#define TRIGGER_STALL_MAX     3                       /* 连续卡弹退弹 3 次后停车保护 */
 
-/* ---- 掉速检测门限 ---- */
-volatile float    ammo_dip_trig_rpm    = 50.0f;  /* 掉幅超过此值判为打出一发 */
-volatile float    ammo_dip_rearm_rpm   = 20.0f;  /* 掉幅回落到此值以下开始计时 */
-volatile uint16_t ammo_rearm_quiet_ms  = 50;     /* 持续安静这么久后重新武装 */
-volatile uint16_t ammo_min_interval_ms = 0;      /* 两发之间的最小间隔(0 = 不限制) */
+/* 摩擦轮数组：由顶部速度/方向宏填进来，顺序严格对应下标 [0]~[5]（不要调换顺序） */
+static const float ammo_set_base[AMMO_MOTOR_NUM] = {
+    AMMO2UP_RPM,   AMMO2LEFT_RPM,   AMMO2RIGHT_RPM,
+    AMMO1UP_RPM,   AMMO1LEFT_RPM,   AMMO1RIGHT_RPM
+};
+static const float ammo_set_sign[AMMO_MOTOR_NUM] = {
+    AMMO2UP_SIGN,  AMMO2LEFT_SIGN,  AMMO2RIGHT_SIGN,
+    AMMO1UP_SIGN,  AMMO1LEFT_SIGN,  AMMO1RIGHT_SIGN
+};
 
-/* ---- 调试: 最近一次计数的掉幅与时刻 ---- */
-volatile float      ammo_dbg_dip  = 0.0f;
-volatile TickType_t ammo_dbg_tick = 0;
+/* ---- 弹速补偿：每检测到一发，设定值累加一次 step；超过窗口时间没发弹则清零 ----
+ * 这些是 volatile 全局变量，可以直接用调试器 / EmberProbe 在线改数值调参。 */
+volatile uint8_t  ammo_comp_en        = 1;                                           /* 1=开启逐发补偿，0=关闭 */
+volatile float    ammo_comp_step[AMMO_MOTOR_NUM] = {-2.0f, -2.0f, -2.0f, -2.0f, -2.0f, -2.0f}; /* 每发增量(rpm) */
+volatile float    ammo_comp_max[AMMO_MOTOR_NUM]  = {500.0f, 500.0f, 500.0f, 500.0f, 500.0f, 500.0f}; /* 补偿限幅 */
+volatile uint16_t ammo_comp_window_ms = 2000;                                        /* 无发弹复位窗口(ms) */
+volatile float    ammo_comp[AMMO_MOTOR_NUM]      = {0};                              /* 当前已累积的补偿量(rpm) */
+static   TickType_t ammo_comp_last_tick = 0;                                         /* 上一次累加补偿的时刻 */
 
-/* ---- 转速滤波开关与参数 ---- */
-volatile uint8_t motor_flt_ma_en    = 1;      /* 滑动平均使能 */
-volatile uint8_t motor_flt_ma_win   = 10;     /* 滑动平均窗口长度 */
-volatile uint8_t motor_flt_lp_en    = 1;      /* 一阶低通使能 */
-volatile float   motor_flt_lp_fc    = 10.0f;  /* 低通截止频率(Hz) */
-volatile float   motor_flt_lp_alpha = 0.0f;   /* 低通系数(由截止频率算出) */
+/* ---- 掉速检测门限（也可在线改） ---- */
+volatile float    ammo_dip_trig_rpm    = 50.0f;  /* 掉幅大于此值(rpm) 判为打出一发 */
+volatile float    ammo_dip_rearm_rpm   = 20.0f;  /* 掉幅回落到此值(rpm) 以下开始计时，准备下一发 */
+volatile uint16_t ammo_rearm_quiet_ms  = 50;     /* 掉幅持续低于回落门限这么久(ms)后重新允许计数 */
+volatile uint16_t ammo_min_interval_ms = 0;      /* 相邻两发最小间隔(ms)（0 = 不限制） */
 
-/* ---- 速度环对象与参数 ---- */
-pid_type_def  ammo_vel_pid[AMMO_MOTOR_NUM];   /* 六路速度环 PID */
-ADRC_type_def ammo_vel_adrc[AMMO_MOTOR_NUM];  /* 六路速度环 ADRC */
+/* ---- 调试观察量 ---- */
+volatile float      ammo_dbg_dip  = 0.0f;    /* 最近一次触发时的掉幅(rpm) */
+volatile TickType_t ammo_dbg_tick = 0;       /* 最近一次触发时刻(ms) */
 
+/* ---- 转速滤波开关与参数（CAN 中断 1kHz 里使用） ---- */
+volatile uint8_t motor_flt_ma_en    = 1;     /* 滑动平均滤波开关 */
+volatile uint8_t motor_flt_ma_win   = 10;    /* 滑动平均窗口长度（代码内上限截到 6，见 motor.c） */
+volatile uint8_t motor_flt_lp_en    = 1;     /* 一阶低通滤波开关 */
+volatile float   motor_flt_lp_fc    = 10.0f; /* 低通截止频率(Hz) */
+volatile float   motor_flt_lp_alpha = 0.0f;  /* 低通系数 alpha（按上面 fc 自动算出） */
+
+/* ---- 速度环控制器对象 ---- */
+pid_type_def  ammo_vel_pid[AMMO_MOTOR_NUM];   /* 6 路摩擦轮 PID 控制器实例 */
+ADRC_type_def ammo_vel_adrc[AMMO_MOTOR_NUM];  /* 6 路摩擦轮 ADRC 控制器实例（USE_PID=1 时未使用） */
+
+/* 摩擦轮 PID 参数 {Kp, Ki, Kd}：命名与上面转速宏对应；顺序见 PID_init 调用处 */
 fp32 ammo2up_PID[3]    = {1.7f, 0.007f, 0.2f};
 fp32 ammo2left_PID[3]  = {1.7f, 0.007f, 0.2f};
 fp32 ammo2right_PID[3] = {1.7f, 0.007f, 0.2f};
@@ -95,36 +150,31 @@ fp32 ammo1up_PID[3]    = {1.7f, 0.007f, 0.2f};
 fp32 ammo1left_PID[3]  = {1.7f, 0.007f, 0.2f};
 fp32 ammo1right_PID[3] = {1.7f, 0.007f, 0.2f};
 
-#define AMMO_PID_MAX_OUT    4500.0f
-#define AMMO_PID_MAX_IOUT   400.0f
+#define AMMO_PID_MAX_OUT    4500.0f   /* 摩擦轮 PID 输出电流限幅 */
+#define AMMO_PID_MAX_IOUT   400.0f    /* 摩擦轮 PID 积分限幅 */
 
-float   ammo_speed_lpf[AMMO_MOTOR_NUM] = {0};   /* 滤波后的转速(控制用) */
-int16_t ammo_out[AMMO_MOTOR_NUM]       = {0};   /* 速度环输出(电流) */
-float   ammo_dip_peak[AMMO_MOTOR_NUM]  = {0};   /* 触发那一拍的六路掉幅(rpm) */
-float   ammo_dip_max[AMMO_MOTOR_NUM]   = {0};   /* 本次使能以来六路最大掉幅(rpm) */
-uint16_t ammo_drop_count = 0;                   /* 累计发弹数 */
+float   ammo_speed_lpf[AMMO_MOTOR_NUM] = {0};   /* 控制实际使用的滤波后转速(rpm) */
+int16_t ammo_out[AMMO_MOTOR_NUM]       = {0};   /* 速度环输出的电流指令 */
+float   ammo_dip_peak[AMMO_MOTOR_NUM]  = {0};   /* 触发那一拍记录的 6 路掉幅快照(rpm) */
+float   ammo_dip_max[AMMO_MOTOR_NUM]   = {0};   /* 本次发射使能以来的最大掉幅记录(rpm) */
+uint16_t ammo_drop_count = 0;                   /* 累计发弹计数（停机复位时清零） */
 
-/* ---- 内部状态 ---- */
-static uint16_t   shoot_flag_last_count = 0;    /* shoot_flag 侧已处理的发弹数 */
+/* ---- 内部跨拍状态（只在各功能函数内部维护，外部不用关心） ---- */
+static uint16_t   shoot_flag_last_count = 0;   /* shoot_flag 上次看到的发弹计数 */
 static TickType_t shoot_flag_until      = 0;    /* shoot_flag 保持为 0 的截止时刻 */
-static TickType_t detect_blank_until    = 0;    /* 空转屏蔽截止时刻 */
-static TickType_t last_shot_tick        = 0;    /* 上一发时刻 */
-static TickType_t rearm_quiet_since     = 0;    /* 开始安静计时的时刻 */
-static uint8_t    shot_armed            = 1;    /* 是否允许下一发 */
-static uint16_t   comp_shot_seen        = 0;    /* 补偿侧已处理的打弹数 */
+static TickType_t detect_blank_until    = 0;    /* 空转屏蔽期截止时刻 */
+static TickType_t last_shot_tick        = 0;    /* 上一发打出的时刻 */
+static TickType_t rearm_quiet_since     = 0;    /* 开始"掉幅已回落"计时的时刻 */
+static uint8_t    shot_armed            = 1;    /* 1=当前允许计数下一发，0=等待回落恢复中 */
+static uint16_t   comp_shot_seen        = 0;    /* 补偿逻辑上次看到的发弹计数 */
 
 /* ==========================================================================
  * 外部变量
  * ========================================================================== */
-extern data_g2c_gimbal_t  data_g2c_gimbal;
-extern data_c2g_gimbal_t  data_c2g_gimbal;
-extern data_c2g_chassis_t data_c2g_chassis;
-extern data_motor_t       data_motor;
-extern data_rc_t          data_rc;
-extern data_referee_t     data_referee;
-extern VT13_data_rc_t     VT13_data_rc;
-extern CAN_HandleTypeDef  hcan1;
-extern CAN_HandleTypeDef  hcan2;
+extern data_g2c_gimbal_t  data_g2c_gimbal;     /* 遗留板间结构体：shoot_flag 写在这里（见 Ammo_ShootFlag 注释） */
+extern data_motor_t       data_motor;          /* 电机反馈（CAN_receive.c 中断里更新） */
+extern data_rc_t          data_rc;             /* DT7 遥控器数据（GIMBAL_RC_SOURCE==1 时 GIMBAL_RC 展开为它） */
+extern VT13_data_rc_t     VT13_data_rc;        /* VT13 图传遥控数据（GIMBAL_RC_SOURCE==0 时 GIMBAL_RC 展开为它） */
 
 /* ==========================================================================
  * 内部函数声明
@@ -139,43 +189,39 @@ static void Ammo_ResetController(void);
 static void Ammo_SendZero(void);
 static void Ammo_TriggerUpdate(uint8_t ammo_status);
 
-/* ==========================================================================
- * 拨盘相关状态 (0x207 反馈 / CAN2 0x1FF 控制)
- * ========================================================================== */
-/* 拨盘内部状态机 */
+/* 拨盘内部状态机：IDLE(准备) -> SHOOT(正转拨弹) <-> BACK(卡弹退弹)；卡弹超限回 IDLE */
 typedef enum
 {
-    TRIGGER_IDLE = 0,   /* 停转 */
+    TRIGGER_IDLE = 0,   /* 停转 / 复位态 */
     TRIGGER_SHOOT,      /* 正常拨弹 */
-    TRIGGER_BACK,       /* 卡弹后退弹 */
+    TRIGGER_BACK,       /* 退弹倒转 */
 } trigger_state_e;
 
-static pid_type_def   trigger_pid;                    /* 拨盘速度环 */
-static const fp32     trigger_pid_param[3] = {TRIGGER_PID_KP, TRIGGER_PID_KI, TRIGGER_PID_KD};
-static trigger_state_e trigger_state  = TRIGGER_IDLE;
-static uint16_t       trigger_ticks   = 0;            /* 当前状态已运行拍数 */
-static uint16_t       trigger_stall_n = 0;            /* 连续判定卡弹计数 */
-static uint16_t       trigger_stall_cnt = 0;          /* 累计卡弹次数 */
+static pid_type_def    trigger_pid;                                            /* 拨盘速度环 PID */
+static const fp32      trigger_pid_param[3] = {TRIGGER_PID_KP, TRIGGER_PID_KI, TRIGGER_PID_KD};
+static trigger_state_e trigger_state     = TRIGGER_IDLE;
+static uint16_t        trigger_ticks     = 0;     /* 当前状态已经运行了多少拍 */
+static uint16_t        trigger_stall_n   = 0;     /* 连续满足"转不动"条件的拍数 */
+static uint16_t        trigger_stall_cnt = 0;     /* 已累计卡弹退弹次数（触发保护用） */
 
 /* ==========================================================================
- * 主任务
+ * 主任务（每 2ms 执行一次）
  * ========================================================================== */
 void Ammo_Task(void const * argument)
 {
-    /* 统一 1ms 基准 + 分频: 每 AMMO_TICK_DIV 拍执行一次(250Hz) */
     uint8_t tick_div = 0;
 
     Ammo_FilterUpdateCoeff();
 
-    /* ---- 速度环初始化 ---- */
-    PID_init(&ammo_vel_pid[0], PID_DELTA, ammo2up_PID,    AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT);
-    PID_init(&ammo_vel_pid[1], PID_DELTA, ammo2left_PID,  AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT);
-    PID_init(&ammo_vel_pid[2], PID_DELTA, ammo2right_PID, AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT);
-    PID_init(&ammo_vel_pid[3], PID_DELTA, ammo1up_PID,    AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT);
-    PID_init(&ammo_vel_pid[4], PID_DELTA, ammo1left_PID,  AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT);
-    PID_init(&ammo_vel_pid[5], PID_DELTA, ammo1right_PID, AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT);
+    /* ---- 6 个摩擦轮 PID 初始化：下标与 PID 参数名的对应关系以这里为准 ---- */
+    PID_init(&ammo_vel_pid[0], PID_DELTA, ammo2up_PID,    AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT); /* [0] 0x201 */
+    PID_init(&ammo_vel_pid[1], PID_DELTA, ammo2left_PID,  AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT); /* [1] 0x202 */
+    PID_init(&ammo_vel_pid[2], PID_DELTA, ammo2right_PID, AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT); /* [2] 0x203 */
+    PID_init(&ammo_vel_pid[3], PID_DELTA, ammo1up_PID,    AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT); /* [3] 0x204 */
+    PID_init(&ammo_vel_pid[4], PID_DELTA, ammo1left_PID,  AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT); /* [4] 0x205 */
+    PID_init(&ammo_vel_pid[5], PID_DELTA, ammo1right_PID, AMMO_PID_MAX_OUT, AMMO_PID_MAX_IOUT); /* [5] 0x206 */
 
-    /* ADRC 参数: w0, wc, b0, r, h, out_max */
+    /* ADRC 参数：w0, wc, b0, r, h, out_max（USE_PID=1 时不参与控制） */
     ADRC_Init(&ammo_vel_adrc[0], ADRC_VEL, 12.0f, 3.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[1], ADRC_VEL, 12.0f, 3.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[2], ADRC_VEL, 12.0f, 3.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
@@ -183,16 +229,16 @@ void Ammo_Task(void const * argument)
     ADRC_Init(&ammo_vel_adrc[4], ADRC_VEL, 15.0f, 4.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
     ADRC_Init(&ammo_vel_adrc[5], ADRC_VEL, 15.0f, 4.0f, 5.0f, 4500.0f, 0.001f, 4000.0f);
 
-    /* ---- 拨盘速度环初始化 ---- */
+    /* 拨盘速度环初始化 */
     PID_init(&trigger_pid, PID_DELTA, trigger_pid_param,
              TRIGGER_PID_MAX_OUT, TRIGGER_PID_MAX_IOUT);
 
-    static uint8_t last_ammo_state = 0xFF;
-    static float   last_lp_fc      = -1.0f;
+    static uint8_t last_ammo_state = 0xFF;   /* 上一拍的发射状态（初始 0xFF 确保首拍触发一次状态变化处理） */
+    static float   last_lp_fc      = -1.0f;  /* 上一拍的低通截止频率（检测在线改参用） */
 
     while (1)
     {
-        /* 1ms 基准分频: 未到 4ms 直接跳过, 保证控制逻辑严格 250Hz */
+        /* 1ms 基准分频：未到 2ms 直接睡 1ms 跳过 */
         if (++tick_div < AMMO_TICK_DIV)
         {
             osDelay(1);
@@ -200,14 +246,14 @@ void Ammo_Task(void const * argument)
         }
         tick_div = 0;
 
-        /* ---- 1. 低通截止频率被在线改动则重算系数 ---- */
+        /* ---- 1. 若低通截止频率被在线改动了，重算滤波系数 ---- */
         if (motor_flt_lp_fc != last_lp_fc)
         {
             last_lp_fc = motor_flt_lp_fc;
             Ammo_FilterUpdateCoeff();
         }
 
-        /* ---- 2. 取滤波后转速与掉速峰值 ---- */
+        /* ---- 2. 取出滤波后转速，并读走本拍的中断掉幅峰值（读后清零） ---- */
         for (uint8_t i = 0; i < AMMO_MOTOR_NUM; i++)
         {
             ammo_speed_lpf[i] = data_motor.Ammo_motor_measure[i].speed_lp;
@@ -216,7 +262,7 @@ void Ammo_Task(void const * argument)
         float dip_peak[AMMO_MOTOR_NUM];
         Ammo_TakeDipPeak(dip_peak);
 
-        /* ---- 3. 进入发射状态时重新武装掉速检测 ---- */
+        /* ---- 3. 刚进入 status_ammo == 1 时：重置发弹记录并开始 6 秒起轮空转屏蔽 ---- */
         if (GIMBAL_RC.status_ammo != last_ammo_state)
         {
             last_ammo_state = GIMBAL_RC.status_ammo;
@@ -226,7 +272,7 @@ void Ammo_Task(void const * argument)
             }
         }
 
-        /* ---- 4. 空转屏蔽期结束后才允许检测发弹 ---- */
+        /* ---- 4. 过了空转屏蔽期且处于发射状态才检测发弹，否则撤销计数许可 ---- */
         if (GIMBAL_RC.status_ammo == 1 &&
             (int32_t)(xTaskGetTickCount() - detect_blank_until) >= 0)
         {
@@ -239,25 +285,24 @@ void Ammo_Task(void const * argument)
 
         Ammo_ShootFlag();
 
-        /* ---- 5. 按发射状态输出 ---- */
+        /* ---- 5. 摩擦轮输出 ---- */
         switch (GIMBAL_RC.status_ammo)
         {
             case 0:   /* 停转 */
-            case 2:   /* 待发(不转) */
+            case 2:   /* 目前与停转一样不转（预留挡位） */
                 Ammo_ResetController();
                 Ammo_SendZero();
                 break;
 
-            case 1:   /* 发射: 摩擦轮速度环 + 拨盘 */
+            case 1:   /* 发射：摩擦轮速度闭环运行 */
             {
                 float set_all[AMMO_MOTOR_NUM];
 
-                /* 发数补偿: 每打一发, 设定值加一步 */
+                /* 逐发转速补偿：每打一发把补偿量加一格，超时没打弹则归零重计 */
                 if (ammo_comp_en)
                 {
                     TickType_t now = xTaskGetTickCount();
 
-                    /* 超时没打弹 -> 基准复位, 从头重新累计 */
                     if (ammo_comp_window_ms > 0 && ammo_comp_last_tick != 0 &&
                         (int32_t)(now - ammo_comp_last_tick) >
                         (int32_t)pdMS_TO_TICKS(ammo_comp_window_ms))
@@ -283,13 +328,13 @@ void Ammo_Task(void const * argument)
                     }
                 }
 
-                /* 目标转速 = 安装方向 * (基准 + 补偿) */
+                /* 最终目标转速 = 方向 * (顶部基准转速 + 逐发补偿量) */
                 for (uint8_t i = 0; i < AMMO_MOTOR_NUM; i++)
                 {
                     set_all[i] = ammo_set_sign[i] * (ammo_set_base[i] + ammo_comp[i]);
                 }
 
-                /* 速度环 */
+                /* 速度环计算输出电流 */
                 for (uint8_t i = 0; i < AMMO_MOTOR_NUM; i++)
                 {
 #if USE_PID
@@ -299,8 +344,9 @@ void Ammo_Task(void const * argument)
 #endif
                 }
 
-                DJ_124_ctrl(&hcan1, 0x200, ammo_out[0], ammo_out[1], ammo_out[2], ammo_out[3]); /* 0-3 */
-                DJ_124_ctrl(&hcan1, 0x1FF, ammo_out[4], ammo_out[5], 0, 0);                    /* 4-5 */
+                /* 打包 CAN1 控制帧：0x200 发前 4 个轮，0x1FF 发后 2 个轮（后两槽补 0） */
+                DJ_124_ctrl(&hcan1, 0x200, ammo_out[0], ammo_out[1], ammo_out[2], ammo_out[3]);
+                DJ_124_ctrl(&hcan1, 0x1FF, ammo_out[4], ammo_out[5], 0, 0);
             }
             break;
 
@@ -310,45 +356,43 @@ void Ammo_Task(void const * argument)
                 break;
         }
 
-        /* ---- 6. 拨盘: 卡弹检测 / 退弹, 只有 status_ammo == 1 时激活 ---- */
+        /* ---- 6. 拨盘控制（只有 status_ammo == 1 才转） ---- */
         Ammo_TriggerUpdate(GIMBAL_RC.status_ammo);
 
-        osDelay(1);   /* 1ms 基准, 由 tick_div 分频到 4ms */
+        osDelay(1);   /* 配合上面的分频：实际控制周期为 2ms（500Hz） */
     }
 }
 
 /* ==========================================================================
- * 拨盘控制: 正常拨弹 + 卡弹检测 + 退弹 + 连续卡弹停车保护
- *
- * 反馈 data_motor.Trigger_motor_measure (0x207, CAN2)
- * 控制 CAN2 的 0x1FF 第 3 槽
+ * 拨盘状态机：IDLE -> SHOOT 正常拨弹；转速拉不起来判卡弹 -> BACK 退弹；
+ * 退弹结束回 SHOOT，若连续卡弹满 TRIGGER_STALL_MAX 次则回 IDLE 等待（注意：
+ * ammo_status 仍 == 1 时 IDLE 下一拍又会立刻进入 SHOOT，见下方 IDLE 分支）。
+ * 反馈用未滤波的 speed_rpm（与滤波逻辑解耦），控制走 CAN2 0x1FF 第 3 槽。
  * ========================================================================== */
 static void Ammo_TriggerUpdate(uint8_t ammo_status)
 {
     int16_t out = 0;
 
-    /* 非发射状态: 立即停转并复位状态机 */
+    /* 非发射状态：拨盘停转并把所有计数清零 */
     if (ammo_status != 1)
     {
         PID_clear(&trigger_pid);
-        trigger_state    = TRIGGER_IDLE;
-        trigger_ticks    = 0;
-        trigger_stall_n  = 0;
+        trigger_state     = TRIGGER_IDLE;
+        trigger_ticks     = 0;
+        trigger_stall_n   = 0;
         trigger_stall_cnt = 0;
         DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, 0, 0);
         return;
     }
 
-    /* 每个周期只推进一拍, 周期 = AMMO_PERIOD_MS */
     const float rpm = (float)data_motor.Trigger_motor_measure.speed_rpm;
 
     switch (trigger_state)
     {
-        /* ---------------- 停转 ---------------- */
+        /* 停转态：只要处于发射状态，下一拍立即转入 SHOOT */
         case TRIGGER_IDLE:
             PID_clear(&trigger_pid);
             out = 0;
-            /* 处于发射状态则立即开始拨弹 */
             trigger_ticks     = 0;
             trigger_stall_n   = 0;
             trigger_stall_cnt = 0;
@@ -356,33 +400,33 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
             trigger_state = TRIGGER_SHOOT;
             break;
 
-        /* ---------------- 正常拨弹 ---------------- */
+        /* 正常拨弹：目标转速取顶部宏 TRIGGER_SHOOT_RPM */
         case TRIGGER_SHOOT:
             out = (int16_t)PID_calc(&trigger_pid, rpm, (float)TRIGGER_SHOOT_RPM);
             trigger_ticks++;
 
-            /* 起转后等待 WAIT_TICKS 拍再判卡弹, 避免启动瞬间误判 */
+            /* 刚起转 WAIT 时间内不判卡弹，避免启动加速段误判 */
             if (trigger_ticks > TRIGGER_WAIT_TICKS)
             {
                 if (rpm > (float)TRIGGER_STALL_RPM)
                 {
-                    /* 转速没能拉起来 -> 可能卡弹, 需要连续满足才确认 */
+                    /* 目标 -1000 而实际高于 -40，说明没转起来，可能是卡弹 */
                     trigger_stall_n++;
                     if (trigger_stall_n >= TRIGGER_STALL_TICKS)
                     {
                         trigger_ticks   = 0;
                         trigger_stall_n = 0;
-                        trigger_state   = TRIGGER_BACK;   /* 进入退弹 */
+                        trigger_state   = TRIGGER_BACK;   /* 确认卡弹 -> 进退弹 */
                     }
                 }
                 else
                 {
-                    trigger_stall_n = 0;                  /* 转速正常, 打断判定 */
+                    trigger_stall_n = 0;                  /* 转速拉起来了，重新计 */
                 }
             }
             break;
 
-        /* ---------------- 退弹倒转 ---------------- */
+        /* 退弹倒转：目标转速取顶部宏 TRIGGER_BACK_RPM，转够时间就回 SHOOT */
         case TRIGGER_BACK:
             out = (int16_t)PID_calc(&trigger_pid, rpm, (float)TRIGGER_BACK_RPM);
             trigger_ticks++;
@@ -395,13 +439,13 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
 
                 if (trigger_stall_cnt >= TRIGGER_STALL_MAX)
                 {
-                    /* 连续多次卡弹: 停车保护, 避免来回顶弹 */
+                    /* 连续卡弹次数达上限：回 IDLE 保护（避免一直顶弹） */
                     trigger_stall_cnt = 0;
                     trigger_state     = TRIGGER_IDLE;
                 }
                 else
                 {
-                    trigger_state = TRIGGER_SHOOT;        /* 回到正常拨弹 */
+                    trigger_state = TRIGGER_SHOOT;
                 }
             }
             break;
@@ -412,12 +456,12 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
             break;
     }
 
-    /* 第 3 槽对应 0x207 */
+    /* 0x1FF 第 3 槽对应拨盘（反馈 0x207），其余槽填 0 */
     DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, out, 0);
 }
 
 /* ==========================================================================
- * 辅助: 清控制器 / 发零电流
+ * 辅助：复位摩擦轮控制器 / 发全零电流帧
  * ========================================================================== */
 static void Ammo_ResetController(void)
 {
@@ -432,12 +476,12 @@ static void Ammo_ResetController(void)
 
 static void Ammo_SendZero(void)
 {
-    DJ_124_ctrl(&hcan1, 0x200, 0, 0, 0, 0); /* 0-3 */
-    DJ_124_ctrl(&hcan1, 0x1FF, 0, 0, 0, 0); /* 4-5 */
+    DJ_124_ctrl(&hcan1, 0x200, 0, 0, 0, 0); /* [0..3] 电流给 0 */
+    DJ_124_ctrl(&hcan1, 0x1FF, 0, 0, 0, 0); /* [4..5] 电流给 0 */
 }
 
 /* ==========================================================================
- * 低通系数重算
+ * 低通滤波系数：alpha = 1 - e^(-2*pi*fc/fs)，截止频率非法时直通(alpha=1)
  * ========================================================================== */
 static void Ammo_FilterUpdateCoeff(void)
 {
@@ -445,7 +489,7 @@ static void Ammo_FilterUpdateCoeff(void)
 
     if (fc <= 0.0f || fc > MOTOR_FLT_FS_HZ * 0.5f)
     {
-        motor_flt_lp_alpha = 1.0f;   /* 截止频率非法 -> 直通 */
+        motor_flt_lp_alpha = 1.0f;   /* 截止频率非法 -> 不滤波 */
     }
     else
     {
@@ -454,12 +498,14 @@ static void Ammo_FilterUpdateCoeff(void)
 }
 
 /* ==========================================================================
- * 发射标志
+ * 发射标志 shoot_flag（写入遗留结构体 data_g2c_gimbal.g2c_info_shoot_flag）
  *
- * shoot_flag = 0 -> 拨盘停转, 1 -> 允许打弹
- *   status_gimbal == 2 : 空转期内恒 0; 检测到发弹后置 0 并保持 SHOOT_FLAG_HOLD_MS
- *   status_gimbal == 1 : 恒 1
- *   status_gimbal == 0 : 恒 0
+ * 注意：当前 Link 板间协议(0x511)并未携带这个字段，且拨盘实际控制用的是
+ * status_ammo 而非 shoot_flag——所以本函数目前只更新内部标志位，不影响拨盘启停。
+ * 原设计意图：
+ *   status_gimbal == 2(前向)：空转屏蔽期内为 0；每打一发后保持 4.5s 为 0，其余为 1
+ *   status_gimbal == 1(后向)：恒为 1
+ *   其它                    ：恒为 0
  * ========================================================================== */
 static void Ammo_ShootFlag(void)
 {
@@ -467,7 +513,7 @@ static void Ammo_ShootFlag(void)
     {
         TickType_t now = xTaskGetTickCount();
 
-        /* 起轮空转期: 拨盘停转, 不准打弹 */
+        /* 起轮空转屏蔽期内不准打弹 */
         if (GIMBAL_RC.status_ammo == 1 && (int32_t)(now - detect_blank_until) < 0)
         {
             data_g2c_gimbal.g2c_info_shoot_flag = 0;
@@ -488,7 +534,7 @@ static void Ammo_ShootFlag(void)
         shoot_flag_until = 0;
         data_g2c_gimbal.g2c_info_shoot_flag = 1;
     }
-    else /* status_gimbal == 0 */
+    else
     {
         shoot_flag_until = 0;
         data_g2c_gimbal.g2c_info_shoot_flag = 0;
@@ -496,7 +542,7 @@ static void Ammo_ShootFlag(void)
 }
 
 /* ==========================================================================
- * 掉速峰值取走(读后清零)
+ * 读走中断里统计的"滤波转速 - 原始转速"差值峰值并清零（供下一拍重新统计）
  * ========================================================================== */
 static void Ammo_TakeDipPeak(float dip[AMMO_MOTOR_NUM])
 {
@@ -508,7 +554,9 @@ static void Ammo_TakeDipPeak(float dip[AMMO_MOTOR_NUM])
 }
 
 /* ==========================================================================
- * 发弹检测: 只看 AMMO_DETECT_MOTOR 一路, 带滞回防止一发算两次
+ * 发弹计数（带滞回防抖，只看 AMMO_DETECT_MOTOR 指定的下标 3 号轮）
+ *   shot_armed == 1：掉幅 > trig 记一发，随后立刻解除武装(shot_armed=0)
+ *   shot_armed == 0：等掉幅回落到 rearm 以下并持续 quiet_ms，才重新武装
  * ========================================================================== */
 static void Ammo_DropDetect(const float dip[AMMO_MOTOR_NUM])
 {
@@ -524,12 +572,11 @@ static void Ammo_DropDetect(const float dip[AMMO_MOTOR_NUM])
     {
         if (d > ammo_dip_trig_rpm)
         {
-            /* 检查最小间隔 */
             uint8_t allow = 1;
             if (ammo_min_interval_ms > 0 &&
                 (int32_t)(now - last_shot_tick) < (int32_t)pdMS_TO_TICKS(ammo_min_interval_ms))
             {
-                allow = 0;
+                allow = 0;   /* 距上一发太近，不满足最小间隔则不记账 */
             }
 
             if (allow)
@@ -544,37 +591,36 @@ static void Ammo_DropDetect(const float dip[AMMO_MOTOR_NUM])
                 ammo_dbg_tick  = now;
             }
 
-            /* 无论是否记账都先解除武装, 等掉幅回落 */
+            /* 不管这发是否记账，都先进入"等回落"状态 */
             shot_armed        = 0;
             rearm_quiet_since = 0;
         }
     }
     else
     {
-        /* 解除武装期间也记录峰值, 便于分析"第二拍"来源 */
+        /* 等待回落期间持续更新最大峰值观察量 */
         if (d > ammo_dip_max[AMMO_DETECT_MOTOR] && d > ammo_dbg_dip)
         {
             ammo_dbg_dip = d;
         }
 
-        /* 掉幅回落到 rearm 门限以下并持续 quiet 时间 -> 重新武装 */
         if (d > ammo_dip_rearm_rpm)
         {
-            rearm_quiet_since = 0;
+            rearm_quiet_since = 0;            /* 还没回落，重新等 */
         }
         else if (rearm_quiet_since == 0)
         {
-            rearm_quiet_since = now;
+            rearm_quiet_since = now;          /* 开始记录"安静"起点 */
         }
         else if ((int32_t)(now - rearm_quiet_since) >= (int32_t)pdMS_TO_TICKS(ammo_rearm_quiet_ms))
         {
-            shot_armed = 1;
+            shot_armed = 1;                   /* 安静够久了，允许数下一发 */
         }
     }
 }
 
 /* ==========================================================================
- * 进入发射状态: 清记录 + 起轮屏蔽
+ * 刚切入发射状态(status_ammo 变 1)：清空上次计数记录 + 开启 6s 空转屏蔽
  * ========================================================================== */
 static void Ammo_DropDetect_Arm(void)
 {
@@ -595,7 +641,7 @@ static void Ammo_DropDetect_Arm(void)
 }
 
 /* ==========================================================================
- * 停机: 清掉所有发弹记录
+ * 退出发射状态（停机）：把发弹计数、掉幅记录、shoot_flag 全部清零复位
  * ========================================================================== */
 static void Ammo_DropDetect_Reset(void)
 {
