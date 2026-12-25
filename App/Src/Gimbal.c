@@ -55,6 +55,7 @@
 #define AIM_YAW_KD         1.5f
 #define AIM_YAW_SIGN       1.0f       /* 绝对角方向系数（编码器坐标为正；反相则改 -1） */
 #define AIM_PITCH_SIGN     1.0f
+#define AIM_FADE_MS        250u       /* 进 BACK 平滑过渡时长(ms)，0 为关闭 */
 
 #define DEG2RAD           (3.14159265f / 180.0f)
 #define RAD2DEG           (180.0f / 3.14159265f)
@@ -80,6 +81,11 @@ volatile float aim_pitch_int_min  = -2.2f;  /* 积分输出下限(Nm)，负向�
 volatile float aim_pitch_int_max  = 3.5f;   /* 积分输出上限(Nm) */
 volatile float aim_pitch_int_gate = 0.03f;  /* 条件积分误差门限(rad)，超门限冻结防过冲 */
 volatile float aim_pitch_int_out  = 0.0f;   /* 当前积分前馈输出(Nm)，非 BACK 自动清零 */
+
+volatile float aim_yaw_vel_ff_gain = 0.7f;  /* yaw 速度前馈比例，0 为关闭 */
+volatile float aim_yaw_vel_ff      = 0.0f;  /* 当前 yaw 速度前馈(rad/s)，调试用 */
+static uint32_t fade_t0_ms         = 0;     /* 本次进入 BACK 的时刻 */
+static float fade_from_yaw, fade_from_pitch; /* 进 BACK 瞬间的编码器角 */
 #endif
 
 /* 调参假目标（GIMBAL_TEST_TARGET=1 时生效，可用 EmberProbe 在线改） */
@@ -101,12 +107,16 @@ static float   back_pos0    = 0.0f;        /* 摇杆 BACK 模式的电机基准�
  * 电机发送辅助
  * ========================================================================== */
 
-/** @brief 发 MIT 位置控制并延时 1ms（vel 前馈 0，torq 限幅防编码溢出） */
-static void MitCtrl(uint16_t id, float pos, float kp, float kd, float torq)
+/** @brief 发 MIT 控制并延时 1ms（vel/torq 均限幅在编码量程内） */
+static void MitCtrlVel(uint16_t id, float pos, float vel, float kp, float kd, float torq)
 {
-    DM_motor_MIT_ctrl(&hcan2, id, pos, 0.0f, kp, kd,
+    DM_motor_MIT_ctrl(&hcan2, id, pos, CLAMP(vel, -20.0f, 20.0f), kp, kd,
                       CLAMP(torq, -MIT_TORQ_SAFE_MAX, MIT_TORQ_SAFE_MAX));
     osDelay(1);
+}
+static void MitCtrl(uint16_t id, float pos, float kp, float kd, float torq)
+{
+    MitCtrlVel(id, pos, 0.0f, kp, kd, torq);
 }
 
 /** @brief 上报电机无故障时使能三路（有故障的电机跳过） */
