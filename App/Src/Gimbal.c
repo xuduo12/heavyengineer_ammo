@@ -52,6 +52,11 @@
 #define AIM_YAW_KP        120.0f
 #define AIM_YAW_KD         1.5f
 
+/* 绝对角方向系数：默认与上行状态帧上报的编码器角度坐标一致（1.0f）。
+ * 若上位机 pitch 按"上正下负"协议角下发且与编码器方向相反，把 AIM_PITCH_SIGN 改为 -1.0f。 */
+#define AIM_YAW_SIGN       1.0f
+#define AIM_PITCH_SIGN     1.0f
+
 #define DEG2RAD           (3.14159265f / 180.0f)
 #define RAD2DEG           (180.0f / 3.14159265f)
 #define CLAMP(v, lo, hi)  ((v) > (hi) ? (hi) : ((v) < (lo) ? (lo) : (v)))
@@ -69,8 +74,8 @@ gimbal_mode_e gimbal_mode = GIMBAL_MODE_ZERO;
 
 #if GIMBAL_USE_AIM
 float aim_yaw, aim_pitch;                  /* 本拍下发的自瞄目标（rad），调试可读 */
-float aim_start_yaw, aim_start_pitch;      /* 进 BACK 时的起点（rad） */
-float aim_acc_yaw, aim_acc_pitch;          /* 已累加的自瞄增量（rad） */
+float aim_start_yaw, aim_start_pitch;      /* 进 BACK 时的起点（rad），调试参考 */
+float aim_acc_yaw, aim_acc_pitch;          /* 调试量：目标相对 aim_start_* 的偏移（rad） */
 #endif
 
 /* 调参假目标（GIMBAL_TEST_TARGET=1 时生效，可用 EmberProbe 在线改） */
@@ -214,42 +219,28 @@ static void Gimbal_OnModeChanged(gimbal_mode_e prev_mode)
 
 #if GIMBAL_USE_AIM
 /**
- * @brief 自瞄目标更新（累加器法，结果写入全局 aim_yaw / aim_pitch）
+ * @brief 自瞄目标更新（绝对角法，结果写入全局 aim_yaw / aim_pitch）
  *
- * 上位机发的是相对增量而非绝对位置：
- *   新帧到达（frame_seq 变化） -> 累加增量并限幅，目标 = 起点 + 累计增量
- *   yaw   方向与编码器一致：+
- *   pitch 协议"上正下负"与编码器相反：-
+ * 上位机下发的是绝对目标角（编码器坐标，rad），直接作为目标：
+ *   aim_yaw   = AIM_YAW_SIGN   * data_miniPC_aim.yaw_abs
+ *   aim_pitch = AIM_PITCH_SIGN * data_miniPC_aim.pitch_abs
+ *   每拍刷新（不依赖 frame_seq，重复/相同角度也能正常跟踪，不会漏帧或重复累加）。
+ *   统一做机械软限位钳制，防止上位机发出越界角。
  *
- * 离线时以当前编码器位置作为新起点并清零累加器，保证恢复上线瞬间不跳变。
+ * 离线（看门狗 300ms 无有效目标帧）：目标跟随当前编码器位置，松手保持在原地附近，
+ * 不会往 0 或限位突跳；重新上线后按绝对目标角平滑跟随（由位置环自身过渡）。
  */
 static void Gimbal_AimUpdate(void)
 {
-    static uint32_t aim_seq = 0;
-
-    if (data_miniPC_aim.frame_seq != aim_seq)
-    {
-        aim_seq = data_miniPC_aim.frame_seq;
-        aim_acc_yaw   += data_miniPC_aim.yaw_abs;
-        aim_acc_pitch -= data_miniPC_aim.pitch_abs;
-
-        /* 累加器同步限幅，避免在限位上持续积压、退出限位时突跳 */
-        aim_acc_yaw   = CLAMP(aim_acc_yaw,
-                              YAW_POS_MIN - aim_start_yaw, YAW_POS_MAX - aim_start_yaw);
-        aim_acc_pitch = CLAMP(aim_acc_pitch,
-                              PITCH_POS_MIN - aim_start_pitch, PITCH_POS_MAX - aim_start_pitch);
-    }
-
     if (miniPC_target_online(HAL_GetTick()))
     {
-        aim_yaw   = aim_start_yaw   + aim_acc_yaw;
-        aim_pitch = aim_start_pitch + aim_acc_pitch;
+        aim_yaw   = AIM_YAW_SIGN   * data_miniPC_aim.yaw_abs;
+        aim_pitch = AIM_PITCH_SIGN * data_miniPC_aim.pitch_abs;
     }
     else
     {
-        aim_yaw   = aim_start_yaw   = data_motor.Pit_motor_measure[2].pos;
-        aim_pitch = aim_start_pitch = data_motor.Pit_motor_measure[0].pos;
-        aim_acc_yaw = aim_acc_pitch = 0.0f;
+        aim_yaw   = data_motor.Pit_motor_measure[2].pos;
+        aim_pitch = data_motor.Pit_motor_measure[0].pos;
     }
 
 #if GIMBAL_TEST_TARGET
@@ -258,6 +249,10 @@ static void Gimbal_AimUpdate(void)
 #endif
     aim_yaw   = CLAMP(aim_yaw,   YAW_POS_MIN,   YAW_POS_MAX);
     aim_pitch = CLAMP(aim_pitch, PITCH_POS_MIN, PITCH_POS_MAX);
+
+    /* 调试量：相对进 BACK 起点偏移，仅用于观察，不参与控制 */
+    aim_acc_yaw   = aim_yaw   - aim_start_yaw;
+    aim_acc_pitch = aim_pitch - aim_start_pitch;
 }
 #endif
 

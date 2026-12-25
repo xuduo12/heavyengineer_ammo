@@ -64,7 +64,7 @@ static void miniPC_DmaStart(void)
     hdma_usart1_tx.Instance->PAR = (uint32_t)&(USART1->DR);
 }
 
-/** @brief 解析一帧 CMD=0x01 目标；成功则写入增量并递增 frame_seq */
+/** @brief 解析一帧 CMD=0x01 目标；成功则写入绝对目标角并递增 frame_seq */
 static uint8_t miniPC_ParseTarget(const uint8_t *f)
 {
     if (f[UART_MINIPC_TAIL_OFF] != UART_MINIPC_TAIL || f[4] != UART_MINIPC_PAYLOAD_LEN)
