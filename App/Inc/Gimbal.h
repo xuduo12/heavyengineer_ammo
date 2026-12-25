@@ -46,6 +46,7 @@ extern float aim_acc_yaw, aim_acc_pitch;         /* 目标相对起点的偏移 
 extern volatile float aim_pitch_kp, aim_pitch_kd;         /* pitch 环 KP/KD */
 extern volatile float aim_pitch_int_ki, aim_pitch_int_min, aim_pitch_int_max;
 extern volatile float aim_pitch_int_gate, aim_pitch_int_out;
+extern volatile float aim_yaw_vel_ff_gain, aim_yaw_vel_ff;   /* yaw 速度前馈增益与当前值 */
 #endif
 
 /* ==========================================================================

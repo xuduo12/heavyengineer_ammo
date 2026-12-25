@@ -213,8 +213,9 @@ static void Gimbal_OnModeChanged(gimbal_mode_e prev_mode)
 #if GIMBAL_USE_AIM
     if (gimbal_mode == GIMBAL_MODE_BACK && prev_mode != GIMBAL_MODE_BACK)
     {
-        aim_start_yaw   = data_motor.Pit_motor_measure[2].pos;
-        aim_start_pitch = data_motor.Pit_motor_measure[0].pos;
+        aim_start_yaw   = fade_from_yaw   = data_motor.Pit_motor_measure[2].pos;
+        aim_start_pitch = fade_from_pitch = data_motor.Pit_motor_measure[0].pos;
+        fade_t0_ms      = HAL_GetTick();
         aim_acc_yaw     = 0.0f;
         aim_acc_pitch   = 0.0f;
     }
@@ -247,6 +248,19 @@ static void Gimbal_AimUpdate(void)
         aim_pitch = data_motor.Pit_motor_measure[0].pos;
     }
 
+    /* 进 BACK 短时平滑过渡：从当前编码器角平滑过渡到目标，避免手拨切入猛冲 */
+    if (AIM_FADE_MS > 0)
+    {
+        uint32_t el = HAL_GetTick() - fade_t0_ms;
+        if (el < AIM_FADE_MS)
+        {
+            float u = (float)el / (float)AIM_FADE_MS;
+            float w = u * u * (3.0f - 2.0f * u);   /* smoothstep，两端零速 */
+            aim_yaw   = fade_from_yaw   * (1.0f - w) + aim_yaw   * w;
+            aim_pitch = fade_from_pitch * (1.0f - w) + aim_pitch * w;
+        }
+    }
+
 #if GIMBAL_TEST_TARGET
     aim_yaw   = aim_test_yaw;
     aim_pitch = aim_test_pitch;
@@ -265,6 +279,22 @@ static float PitchIntTorqUpdate(float err)
         aim_pitch_int_out += aim_pitch_int_ki * err * AIM_PERIOD_S;
     return CLAMP(aim_pitch_int_out, aim_pitch_int_min, aim_pitch_int_max);
 }
+
+/** @brief yaw 目标速度前馈（一阶低通滤波目标微分，抑制位置环对运动的制动滞后） */
+static float YawVelFeedforward(float target)
+{
+    static float prev_target = 0.0f, lp = 0.0f;
+    static uint32_t last_ms = 0;
+    uint32_t now = HAL_GetTick();
+    if ((uint32_t)(now - last_ms) > 20u) { prev_target = target; lp = 0.0f; } /* 重入 BACK 复位微分状态 */
+    last_ms = now;
+
+    float raw = (target - prev_target) / AIM_PERIOD_S;
+    prev_target = target;
+    lp += 0.12f * (raw - lp);                       /* α=0.12，截止约 5 Hz */
+    aim_yaw_vel_ff = CLAMP(lp * aim_yaw_vel_ff_gain, -8.0f, 8.0f);
+    return aim_yaw_vel_ff;
+}
 #endif
 
 /** @brief 向自瞄上位机上报编码器真实角度（rad）及就绪/故障状态 */
@@ -273,9 +303,10 @@ static void Gimbal_ReportAimState(void)
     uint8_t st = (gimbal_mode != GIMBAL_MODE_ZERO) ? UART_MINIPC_ST_READY : 0;
     uint8_t flt = UART_MINIPC_FAULT_NONE;
 
-    if (data_motor.Pit_motor_measure[0].err ||
-        data_motor.Pit_motor_measure[1].err ||
-        data_motor.Pit_motor_measure[2].err)
+    /* DM 反馈 byte0 高 4 位为状态码：0/1 为失能/正常使能，>1 才是故障码 */
+    if (data_motor.Pit_motor_measure[0].err > 1 ||
+        data_motor.Pit_motor_measure[1].err > 1 ||
+        data_motor.Pit_motor_measure[2].err > 1)
     {
         st  |= UART_MINIPC_ST_FAULT;
         flt  = UART_MINIPC_FAULT_OTHER;
@@ -364,7 +395,8 @@ void Gimbal_Task(void const * argument)
                 MitCtrl(0x1, aim_pitch,         aim_pitch_kp, aim_pitch_kd,
                         AIM_PITCH_GRAV + PitchIntTorqUpdate(aim_pitch - data_motor.Pit_motor_measure[0].pos));
                 MitCtrl(0x2, PITCH_BACK_POS,    500.0f, 5.0f, 3.8f);
-                MitCtrl(0x3, aim_yaw,           AIM_YAW_KP, AIM_YAW_KD, 0.0f);
+                MitCtrlVel(0x3, aim_yaw,        YawVelFeedforward(aim_yaw),
+                        AIM_YAW_KP, AIM_YAW_KD, 0.0f);
 #else
                 {
                     float off_deg = PitchStickDeg();
