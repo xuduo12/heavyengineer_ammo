@@ -51,6 +51,8 @@ extern float pitch_grav_tab[9];                          /* pitch 角度重力�
 extern volatile uint8_t pitch_grav_tab_en;               /* 1=启用角度前馈表 */
 extern volatile uint8_t pitch_grav_cal_cmd;              /* 写1启动标定 写2中止 */
 extern volatile uint8_t pitch_grav_cal_state, pitch_grav_cal_step;
+extern volatile uint8_t pitch_manual_en;                 /* 1=手动指定 pitch 测试目标 */
+extern volatile float pitch_manual_target;
 #endif
 
 /* ==========================================================================
