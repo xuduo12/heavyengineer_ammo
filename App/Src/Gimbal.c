@@ -94,6 +94,8 @@ volatile uint8_t pitch_grav_tab_en    = 1;  /* 1=使用角度前馈表，0=固�
 volatile uint8_t pitch_grav_cal_cmd   = 0;  /* 在线写 1 开始标定，写 2 中止 */
 volatile uint8_t pitch_grav_cal_state = 0;  /* 0空闲 1标定中 2完成 3中止 */
 volatile uint8_t pitch_grav_cal_step  = 0;  /* 标定进度 0..17（先升程后降程） */
+volatile uint8_t pitch_manual_en      = 0;  /* 1=手动测试目标覆盖 pitch（调完务必归 0） */
+volatile float pitch_manual_target    = 1.08f; /* 手动测试 pitch 目标(rad) */
 #endif
 
 /* 调参假目标（GIMBAL_TEST_TARGET=1 时生效，可用 EmberProbe 在线改） */
@@ -241,7 +243,11 @@ static void Gimbal_OnModeChanged(gimbal_mode_e prev_mode)
 /** @brief 自瞄目标更新（绝对角直取；离线跟随编码器角；统一软限位） */
 static void Gimbal_AimUpdate(void)
 {
-    if (miniPC_target_online(HAL_GetTick()))
+    if (pitch_manual_en)
+    {
+        aim_pitch = pitch_manual_target;    /* 手动测试覆盖（yaw 仍走正常逻辑） */
+    }
+    else if (miniPC_target_online(HAL_GetTick()))
     {
         aim_yaw   = AIM_YAW_SIGN   * data_miniPC_aim.yaw_abs;
         aim_pitch = AIM_PITCH_SIGN * data_miniPC_aim.pitch_abs;
