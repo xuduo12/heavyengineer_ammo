@@ -39,10 +39,13 @@ extern gimbal_mode_e gimbal_mode;
 #define GIMBAL_USE_AIM  1
 
 #if GIMBAL_USE_AIM
-/* 自瞄目标位置（弧度），Gimbal_Task 每拍更新，可全局读/调试 */
-extern float aim_yaw, aim_pitch;
-extern float aim_start_yaw, aim_start_pitch;   /* 进 BACK 时的电机位置(调试参考起点) */
-extern float aim_acc_yaw, aim_acc_pitch;       /* 调试量：当前目标相对 aim_start_* 的偏移(rad) */
+/* 自瞄调试与在线调参量（绝对角单位均为 rad） */
+extern float aim_yaw, aim_pitch;                 /* 本拍下发的目标角 */
+extern float aim_start_yaw, aim_start_pitch;     /* 进 BACK 时的起点参考 */
+extern float aim_acc_yaw, aim_acc_pitch;         /* 目标相对起点的偏移 */
+extern volatile float aim_pitch_kp, aim_pitch_kd;         /* pitch 环 KP/KD */
+extern volatile float aim_pitch_int_ki, aim_pitch_int_min, aim_pitch_int_max;
+extern volatile float aim_pitch_int_gate, aim_pitch_int_out;
 #endif
 
 /* ==========================================================================
