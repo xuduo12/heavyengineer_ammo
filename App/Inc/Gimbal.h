@@ -47,6 +47,10 @@ extern volatile float aim_yaw_kp, aim_yaw_kd;             /* yaw 环 KP/KD */
 extern volatile float aim_pitch_kp, aim_pitch_kd;         /* pitch 环 KP/KD */
 extern volatile float aim_pitch_int_ki, aim_pitch_int_min, aim_pitch_int_max;
 extern volatile float aim_pitch_int_gate, aim_pitch_int_out;
+extern float pitch_grav_tab[9];                          /* pitch 角度重力前馈表(Nm) */
+extern volatile uint8_t pitch_grav_tab_en;               /* 1=启用角度前馈表 */
+extern volatile uint8_t pitch_grav_cal_cmd;              /* 写1启动标定 写2中止 */
+extern volatile uint8_t pitch_grav_cal_state, pitch_grav_cal_step;
 #endif
 
 /* ==========================================================================

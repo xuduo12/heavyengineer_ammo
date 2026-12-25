@@ -84,6 +84,16 @@ volatile float aim_pitch_int_out  = 0.0f;   /* 当前积分前馈输出(Nm)，�
 
 static uint32_t fade_t0_ms         = 0;     /* 本次进入 BACK 的时刻 */
 static float fade_from_yaw, fade_from_pitch; /* 进 BACK 瞬间的编码器角 */
+
+/* pitch 随角度变化的重力前馈表（节点 0.40~1.20 rad，间隔 0.10 rad，线性插值） */
+#define GRAV_TAB_N      9
+#define GRAV_TAB_X0     0.40f
+#define GRAV_TAB_DX     0.10f
+float pitch_grav_tab[GRAV_TAB_N] = {-7.5f, -7.5f, -7.5f, -7.5f, -7.5f, -7.5f, -7.5f, -7.5f, -7.5f};
+volatile uint8_t pitch_grav_tab_en    = 1;  /* 1=使用角度前馈表，0=固定 AIM_PITCH_GRAV */
+volatile uint8_t pitch_grav_cal_cmd   = 0;  /* 在线写 1 开始标定，写 2 中止 */
+volatile uint8_t pitch_grav_cal_state = 0;  /* 0空闲 1标定中 2完成 3中止 */
+volatile uint8_t pitch_grav_cal_step  = 0;  /* 标定进度 0..17（先升程后降程） */
 #endif
 
 /* 调参假目标（GIMBAL_TEST_TARGET=1 时生效，可用 EmberProbe 在线改） */
@@ -274,6 +284,117 @@ static float PitchIntTorqUpdate(float err)
                                   aim_pitch_int_min, aim_pitch_int_max);
     return aim_pitch_int_out;
 }
+
+/** @brief 按 pitch 目标角线性插值重力前馈力矩（超出节点范围取端点值，不外推突变） */
+static float PitchGravLut(float pos)
+{
+    if (!pitch_grav_tab_en)
+        return AIM_PITCH_GRAV;
+    float f = (pos - GRAV_TAB_X0) / GRAV_TAB_DX;
+    int i = (int)f;
+    if (i < 0) return pitch_grav_tab[0];
+    if (i >= GRAV_TAB_N - 1) return pitch_grav_tab[GRAV_TAB_N - 1];
+    float u = f - (float)i;
+    return pitch_grav_tab[i] * (1.0f - u) + pitch_grav_tab[i + 1] * u;
+}
+
+/**
+ * @brief 重力前馈自动轻柔标定（每拍调用）：0.12 rad/s 慢斜坡 + 节点停稳采样，
+ *        升/降两趟取平均消除摩擦方向差，结束后自动 0.25 s 平滑交还视觉控制。
+ * @return 1=本拍仍由标定接管 pitch 目标/前馈，0=正常视觉控制
+ */
+static uint8_t PitchGravCalStep(float pos, float vel, float *torq_out)
+{
+    static float cal_ref, cal_int, cal_sum[GRAV_TAB_N], acc_sum;
+    static uint32_t node_t0;
+    static uint8_t phase, acc_n;
+
+    uint32_t now = HAL_GetTick();
+    if (pitch_grav_cal_state != 1)
+    {
+        if (pitch_grav_cal_cmd == 1)
+        {
+            for (int i = 0; i < GRAV_TAB_N; i++) cal_sum[i] = 0.0f;
+            pitch_grav_cal_cmd   = 0;
+            pitch_grav_cal_state = 1;
+            pitch_grav_cal_step  = 0;
+            cal_ref = pos; cal_int = 0.0f; phase = 0;
+            acc_sum = 0.0f; acc_n = 0;
+            aim_pitch_int_out = 0.0f;
+        }
+        else
+        {
+            if (pitch_grav_cal_cmd == 2) pitch_grav_cal_cmd = 0;
+            return 0;
+        }
+    }
+
+    /* 中止条件：收到中止命令，或位置误差过大（卡阻保护） */
+    float err = cal_ref - pos;
+    if (pitch_grav_cal_cmd == 2 || (err > 0.12f || err < -0.12f))
+    {
+        pitch_grav_cal_cmd = 0;
+        pitch_grav_cal_state = 3;
+        aim_pitch_int_out = 0.0f;
+        fade_from_pitch = pos; fade_t0_ms = now;
+        aim_pitch = pos;
+        *torq_out = AIM_PITCH_GRAV;
+        return 1;
+    }
+
+    /* 内部温和积分（标定期间快速收敛到重力残差），基线前馈取 -7.5 保持各节点测量一致 */
+    if (err > -0.03f && err < 0.03f)
+        cal_int = CLAMP(cal_int + 150.0f * err * AIM_PERIOD_S, -2.2f, 3.5f);
+
+    int k = (pitch_grav_cal_step < GRAV_TAB_N)
+          ? pitch_grav_cal_step : (2 * GRAV_TAB_N - 2 - pitch_grav_cal_step); /* 0..8..0 */
+    float knot = GRAV_TAB_X0 + (float)k * GRAV_TAB_DX;
+
+    if (phase == 0)
+    {
+        float step_v = 0.12f * AIM_PERIOD_S;   /* 0.12 rad/s 慢速 */
+        if (cal_ref < knot - step_v)      cal_ref += step_v;
+        else if (cal_ref > knot + step_v) cal_ref -= step_v;
+        else { cal_ref = knot; phase = 1; node_t0 = now; acc_sum = 0.0f; acc_n = 0; }
+    }
+    else
+    {
+        uint32_t el = now - node_t0;
+        if (el >= 1200u && el < 2000u && (vel < 0.06f && vel > -0.06f) && acc_n < 250)
+        {
+            acc_sum += (-7.5f + cal_int);
+            acc_n++;
+        }
+        if (el >= 2000u)
+        {
+            float val = acc_n ? (acc_sum / (float)acc_n) : (-7.5f + cal_int);
+            cal_sum[k] += CLAMP(val, -9.5f, 2.0f);
+            pitch_grav_cal_step++;
+            phase = 0;
+            if (pitch_grav_cal_step >= 2 * GRAV_TAB_N)
+            {
+                float avg[GRAV_TAB_N];
+                for (int i = 0; i < GRAV_TAB_N; i++) avg[i] = cal_sum[i] * 0.5f;
+                for (int i = 0; i < GRAV_TAB_N; i++)
+                {
+                    float v = (i == 0 || i == GRAV_TAB_N - 1)
+                            ? avg[i] : (0.25f * avg[i - 1] + 0.5f * avg[i] + 0.25f * avg[i + 1]);
+                    pitch_grav_tab[i] = CLAMP(v, -9.5f, 2.0f);
+                }
+                pitch_grav_cal_state = 2;
+                aim_pitch_int_out = 0.0f;
+                fade_from_pitch = pos; fade_t0_ms = now;
+                aim_pitch = cal_ref;
+                *torq_out = PitchGravLut(pos);
+                return 1;   /* 本拍平滑收尾，下一拍起走正常视觉控制（带 0.25s 过渡） */
+            }
+        }
+    }
+
+    aim_pitch = cal_ref;
+    *torq_out = CLAMP(AIM_PITCH_GRAV + cal_int, -9.5f, -4.0f);
+    return 1;
+}
 #endif
 
 /** @brief 向自瞄上位机上报编码器真实角度（rad）及就绪/故障状态 */
@@ -371,8 +492,14 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
 #if GIMBAL_USE_AIM
                 Gimbal_AimUpdate();
-                MitCtrl(0x1, aim_pitch,         aim_pitch_kp, aim_pitch_kd,
-                        AIM_PITCH_GRAV + PitchIntTorqUpdate(aim_pitch - data_motor.Pit_motor_measure[0].pos));
+                float p_torq;
+                if (!PitchGravCalStep(data_motor.Pit_motor_measure[0].pos,
+                                      data_motor.Pit_motor_measure[0].vel, &p_torq))
+                {
+                    p_torq = PitchGravLut(aim_pitch)
+                           + PitchIntTorqUpdate(aim_pitch - data_motor.Pit_motor_measure[0].pos);
+                }
+                MitCtrl(0x1, aim_pitch, aim_pitch_kp, aim_pitch_kd, p_torq);
                 MitCtrl(0x2, PITCH_BACK_POS,    500.0f, 5.0f, 3.8f);
                 MitCtrl(0x3, aim_yaw,           aim_yaw_kp, aim_yaw_kd, 0.0f);
 #else
