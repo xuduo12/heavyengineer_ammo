@@ -67,7 +67,9 @@
 #define AIM_PERIOD_S       0.004f     /* 任务周期 4ms（1ms 基准 × GIMBAL_TICK_DIV=4） */
 #define MIT_TORQ_SAFE_MAX  9.8f       /* DM MIT 编码范围 ±10 Nm，留安全余量防 uint 溢出 */
 
-volatile float aim_pitch_int_ki   = 130.0f;  /* 积分增益 Nm/(rad·s) */
+volatile float aim_pitch_kp       = 250.0f;  /* 自瞄 pitch 位置环 KP（在线可调，可用 aim_pitch_int_ki=0 配合试纯 PD） */
+volatile float aim_pitch_kd       = 4.4f;    /* 自瞄 pitch 位置环 KD（随 KP 同步放大保阻尼，防过冲） */
+volatile float aim_pitch_int_ki   = 40.0f;   /* 积分增益 Nm/(rad·s)，0 = 关闭积分 */
 volatile float aim_pitch_int_min  = -2.2f;   /* 负向积分限幅(Nm)：GRAV=-7.5，负向太大会逼近 -10 Nm */
 volatile float aim_pitch_int_max  = 3.5f;    /* 正向积分限幅(Nm) */
 volatile float aim_pitch_int_gate = 0.03f;   /* 条件积分门限(rad)，大误差时冻结防突变过冲 */
@@ -372,7 +374,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
 #if GIMBAL_USE_AIM
                 Gimbal_AimUpdate();
-                MitCtrl(0x1, aim_pitch,         AIM_PITCH_KP, AIM_PITCH_KD,
+                MitCtrl(0x1, aim_pitch,         aim_pitch_kp, aim_pitch_kd,
                         AIM_PITCH_GRAV + PitchIntTorqUpdate(aim_pitch - data_motor.Pit_motor_measure[0].pos));
                 MitCtrl(0x2, PITCH_BACK_POS,    500.0f, 5.0f, 3.8f);
                 MitCtrl(0x3, aim_yaw,           AIM_YAW_KP, AIM_YAW_KD, 0.0f);
