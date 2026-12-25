@@ -305,13 +305,13 @@ static float PitchGravLut(float pos)
 }
 
 /**
- * @brief 重力前馈自动轻柔标定（每拍调用）：0.12 rad/s 慢斜坡 + 节点停稳采样，
- *        升/降两趟取平均消除摩擦方向差，结束后自动 0.25 s 平滑交还视觉控制。
- * @return 1=本拍仍由标定接管 pitch 目标/前馈，0=正常视觉控制
+ * @brief 重力前馈自动轻柔标定：0.12 rad/s 慢斜坡，节点停稳直接采电机力矩反馈 tor，
+ *        升/降两趟平均消静摩擦偏差（与积分收敛速度无关），结束后 0.25 s 平滑交还。
+ * @return 1=本拍仍由标定接管 pitch 目标/前馈，0=正常控制
  */
-static uint8_t PitchGravCalStep(float pos, float vel, float *torq_out)
+static uint8_t PitchGravCalStep(float pos, float vel, float tor_fb, float *torq_out)
 {
-    static float cal_ref, cal_int, cal_sum[GRAV_TAB_N], acc_sum;
+    static float cal_ref, cal_sum[GRAV_TAB_N], acc_sum;
     static uint32_t node_t0;
     static uint8_t phase, acc_n, cal_cnt[GRAV_TAB_N];
 
@@ -324,7 +324,7 @@ static uint8_t PitchGravCalStep(float pos, float vel, float *torq_out)
             pitch_grav_cal_cmd   = 0;
             pitch_grav_cal_state = 1;
             pitch_grav_cal_step  = 0;
-            cal_ref = pos; cal_int = 0.0f; phase = 0;
+            cal_ref = pos; phase = 0;
             acc_sum = 0.0f; acc_n = 0;
             aim_pitch_int_out = 0.0f;
         }
@@ -335,9 +335,8 @@ static uint8_t PitchGravCalStep(float pos, float vel, float *torq_out)
         }
     }
 
-    /* 中止条件：收到中止命令，或位置误差过大（卡阻保护） */
-    float err = cal_ref - pos;
-    if (pitch_grav_cal_cmd == 2 || (err > 0.12f || err < -0.12f))
+    /* 中止保护：收到中止命令，或位置误差超过 0.12 rad */
+    if (pitch_grav_cal_cmd == 2 || (cal_ref - pos > 0.12f) || (pos - cal_ref > 0.12f))
     {
         pitch_grav_cal_cmd = 0;
         pitch_grav_cal_state = 3;
@@ -348,12 +347,8 @@ static uint8_t PitchGravCalStep(float pos, float vel, float *torq_out)
         return 1;
     }
 
-    /* 内部温和积分（标定期间快速收敛到重力残差），基线前馈取 -7.5 保持各节点测量一致 */
-    if (err > -0.03f && err < 0.03f)
-        cal_int = CLAMP(cal_int + 150.0f * err * AIM_PERIOD_S, -2.2f, 3.5f);
-
     int k = (pitch_grav_cal_step < GRAV_TAB_N)
-          ? pitch_grav_cal_step : (2 * GRAV_TAB_N - 2 - pitch_grav_cal_step); /* 0..8..0 */
+          ? pitch_grav_cal_step : (2 * GRAV_TAB_N - 2 - pitch_grav_cal_step);
     float knot = GRAV_TAB_X0 + (float)k * GRAV_TAB_DX;
 
     if (phase == 0)
@@ -366,14 +361,14 @@ static uint8_t PitchGravCalStep(float pos, float vel, float *torq_out)
     else
     {
         uint32_t el = now - node_t0;
-        if (el >= 1200u && el < 2000u && (vel < 0.06f && vel > -0.06f) && acc_n < 250)
+        if (el >= 1200u && el < 2400u && (vel < 0.06f && vel > -0.06f) && acc_n < 300)
         {
-            acc_sum += (-7.5f + cal_int);
+            acc_sum += tor_fb;   /* 直接平均电机实测力矩 */
             acc_n++;
         }
-        if (el >= 2000u)
+        if (el >= 2400u)
         {
-            float val = acc_n ? (acc_sum / (float)acc_n) : (-7.5f + cal_int);
+            float val = acc_n ? (acc_sum / (float)acc_n) : tor_fb;
             cal_sum[k] += CLAMP(val, -9.5f, 2.0f);
             cal_cnt[k]++;
             pitch_grav_cal_step++;
@@ -394,13 +389,13 @@ static uint8_t PitchGravCalStep(float pos, float vel, float *torq_out)
                 fade_from_pitch = pos; fade_t0_ms = now;
                 aim_pitch = cal_ref;
                 *torq_out = PitchGravLut(pos);
-                return 1;   /* 本拍平滑收尾，下一拍起走正常视觉控制（带 0.25s 过渡） */
+                return 1;
             }
         }
     }
 
     aim_pitch = cal_ref;
-    *torq_out = CLAMP(AIM_PITCH_GRAV + cal_int, -9.5f, -4.0f);
+    *torq_out = AIM_PITCH_GRAV;   /* 标定期间固定基准前馈，由位置 P 环平衡，直接测电机输出力矩 */
     return 1;
 }
 #endif
@@ -502,7 +497,8 @@ void Gimbal_Task(void const * argument)
                 Gimbal_AimUpdate();
                 float p_torq;
                 if (!PitchGravCalStep(data_motor.Pit_motor_measure[0].pos,
-                                      data_motor.Pit_motor_measure[0].vel, &p_torq))
+                                      data_motor.Pit_motor_measure[0].vel,
+                                      data_motor.Pit_motor_measure[0].tor, &p_torq))
                 {
                     p_torq = PitchGravLut(aim_pitch)
                            + PitchIntTorqUpdate(aim_pitch - data_motor.Pit_motor_measure[0].pos);
