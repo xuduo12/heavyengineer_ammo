@@ -307,8 +307,8 @@ static uint8_t PitchGravCalStep(float pos, float vel, float tor_fb, float *torq_
         aim_pitch_int_out = 0.0f;
     }
 
-    /* 中止：命令中止或跟踪偏差超限 */
-    if (pitch_grav_cal_cmd == 2 || CLAMP(cal_ref - pos, -0.12f, 0.12f) != (cal_ref - pos))
+    /* 中止：命令中止或跟踪偏差超过 0.12 rad */
+    if (pitch_grav_cal_cmd == 2 || cal_ref - pos > 0.12f || pos - cal_ref > 0.12f)
     {
         PitchGravCalExit(3, now, pos);
         *torq_out = AIM_PITCH_GRAV;
@@ -344,15 +344,19 @@ static uint8_t PitchGravCalStep(float pos, float vel, float tor_fb, float *torq_
 
             if (pitch_grav_cal_step >= total_steps)
             {
+                float avg[GRAV_TAB_N];
+                for (int i = 0; i < GRAV_TAB_N; i++)
+                    avg[i] = cal_cnt[i] ? (cal_sum[i] / (float)cal_cnt[i]) : AIM_PITCH_GRAV;
                 for (int i = 0; i < GRAV_TAB_N; i++)
                 {
-                    float a = cal_cnt[i] ? (cal_sum[i] / (float)cal_cnt[i]) : AIM_PITCH_GRAV;
-                    pitch_grav_tab[i] = CLAMP(a, -9.5f, 2.0f);   /* 先存均值 */
+                    float v = (i == 0 || i == GRAV_TAB_N - 1)
+                            ? avg[i] : (0.25f * avg[i - 1] + 0.5f * avg[i] + 0.25f * avg[i + 1]);
+                    pitch_grav_tab[i] = CLAMP(v, -9.5f, 2.0f);
                 }
-                for (int i = 1; i < GRAV_TAB_N - 1; i++)         /* 端点保持，内部三点平滑 */
-                {
-                    /* 暂用局部算完再回写避免覆盖相邻均值：改由下方临时数组处理 */
-                }
+                PitchGravCalExit(2, now, pos);
+                aim_pitch = cal_ref;
+                *torq_out = PitchGravLut(pos);
+                return 1;
             }
         }
     }
