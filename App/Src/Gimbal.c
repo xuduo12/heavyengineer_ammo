@@ -51,8 +51,6 @@
 #define MIT_TORQ_SAFE_MAX 9.8f        /* DM MIT 力矩编码 ±10 Nm，留余量防 uint 溢出 */
 
 #define AIM_PITCH_GRAV    (-7.5f)     /* 0x1 重力补偿前馈(Nm) */
-#define AIM_YAW_KP        120.0f
-#define AIM_YAW_KD         1.5f
 #define AIM_YAW_SIGN       1.0f       /* 绝对角方向系数（编码器坐标为正；反相则改 -1） */
 #define AIM_PITCH_SIGN     1.0f
 #define AIM_FADE_MS        250u       /* 进 BACK 平滑过渡时长(ms)，0 为关闭 */
@@ -74,6 +72,8 @@ float aim_yaw, aim_pitch;                  /* 本拍下发的自瞄目标（rad�
 float aim_start_yaw, aim_start_pitch;      /* 进 BACK 时的电机角（rad），调试用 */
 float aim_acc_yaw, aim_acc_pitch;          /* 目标相对起点的偏移（rad），调试用 */
 
+volatile float aim_yaw_kp         = 120.0f; /* yaw 位置环 KP */
+volatile float aim_yaw_kd         = 1.5f;   /* yaw 位置环 KD */
 volatile float aim_pitch_kp       = 250.0f; /* pitch 位置环 KP */
 volatile float aim_pitch_kd       = 4.4f;   /* pitch 位置环 KD */
 volatile float aim_pitch_int_ki   = 40.0f;  /* 积分力矩前馈增益 Nm/(rad·s)，0 为关闭 */
@@ -374,7 +374,7 @@ void Gimbal_Task(void const * argument)
                 MitCtrl(0x1, aim_pitch,         aim_pitch_kp, aim_pitch_kd,
                         AIM_PITCH_GRAV + PitchIntTorqUpdate(aim_pitch - data_motor.Pit_motor_measure[0].pos));
                 MitCtrl(0x2, PITCH_BACK_POS,    500.0f, 5.0f, 3.8f);
-                MitCtrl(0x3, aim_yaw,           AIM_YAW_KP, AIM_YAW_KD, 0.0f);
+                MitCtrl(0x3, aim_yaw,           aim_yaw_kp, aim_yaw_kd, 0.0f);
 #else
                 {
                     float off_deg = PitchStickDeg();
