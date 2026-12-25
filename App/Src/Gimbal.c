@@ -57,6 +57,10 @@
 #define AIM_YAW_SIGN       1.0f
 #define AIM_PITCH_SIGN     1.0f
 
+#define DEG2RAD           (3.14159265f / 180.0f)
+#define RAD2DEG           (180.0f / 3.14159265f)
+#define CLAMP(v, lo, hi)  ((v) > (hi) ? (hi) : ((v) < (lo) ? (lo) : (v)))
+
 /* 俯仰自瞄积分前馈（补偿重力残差与静摩擦，减小纯 PD 的稳态死区）：
  * 输出加在 MIT 的 torq 前馈上，通过条件积分（只在误差小于 gate 时累积）和限幅防过冲。
  * 这些变量都是 volatile 全局量，可用 EmberProbe 在线改；把 aim_pitch_int_ki 设为 0 即关闭。 */
@@ -79,10 +83,6 @@ static float PitchIntTorqUpdate(float err)
     }
     return CLAMP(aim_pitch_int_out, aim_pitch_int_min, aim_pitch_int_max);
 }
-
-#define DEG2RAD           (3.14159265f / 180.0f)
-#define RAD2DEG           (180.0f / 3.14159265f)
-#define CLAMP(v, lo, hi)  ((v) > (hi) ? (hi) : ((v) < (lo) ? (lo) : (v)))
 
 /* 任务节拍：1ms 基准分频到 4ms（250Hz） */
 #define GIMBAL_TICK_DIV   4
