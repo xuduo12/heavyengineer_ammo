@@ -57,6 +57,29 @@
 #define AIM_YAW_SIGN       1.0f
 #define AIM_PITCH_SIGN     1.0f
 
+/* 俯仰自瞄积分前馈（补偿重力残差与静摩擦，减小纯 PD 的稳态死区）：
+ * 输出加在 MIT 的 torq 前馈上，通过条件积分（只在误差小于 gate 时累积）和限幅防过冲。
+ * 这些变量都是 volatile 全局量，可用 EmberProbe 在线改；把 aim_pitch_int_ki 设为 0 即关闭。 */
+#define AIM_PERIOD_S       0.004f     /* 任务周期 4ms（1ms 基准 × GIMBAL_TICK_DIV=4） */
+#define MIT_TORQ_SAFE_MAX  9.8f       /* DM MIT 编码范围 ±10 Nm，留安全余量防 uint 溢出 */
+
+volatile float aim_pitch_int_ki   = 130.0f;  /* 积分增益 Nm/(rad·s) */
+volatile float aim_pitch_int_min  = -2.2f;   /* 负向积分限幅(Nm)：GRAV=-7.5，负向太大会逼近 -10 Nm */
+volatile float aim_pitch_int_max  = 3.5f;    /* 正向积分限幅(Nm) */
+volatile float aim_pitch_int_gate = 0.03f;   /* 条件积分门限(rad)，大误差时冻结防突变过冲 */
+volatile float aim_pitch_int_out  = 0.0f;    /* 调试可读：当前积分前馈输出(Nm)，非 BACK 态自动清零 */
+
+/** @brief 俯仰积分前馈更新：条件积分 + 输出限幅（非 BACK 时清零由主循环调用前处理） */
+static float PitchIntTorqUpdate(float err)
+{
+    if ((err > -aim_pitch_int_gate) && (err < aim_pitch_int_gate))
+    {
+        aim_pitch_int_out += aim_pitch_int_ki * err * AIM_PERIOD_S;
+        aim_pitch_int_out  = CLAMP(aim_pitch_int_out, aim_pitch_int_min, aim_pitch_int_max);
+    }
+    return CLAMP(aim_pitch_int_out, aim_pitch_int_min, aim_pitch_int_max);
+}
+
 #define DEG2RAD           (3.14159265f / 180.0f)
 #define RAD2DEG           (180.0f / 3.14159265f)
 #define CLAMP(v, lo, hi)  ((v) > (hi) ? (hi) : ((v) < (lo) ? (lo) : (v)))
@@ -97,10 +120,11 @@ static float   back_pos0    = 0.0f;        /* 摇杆 BACK 模式的电机基准�
  * 电机发送辅助
  * ========================================================================== */
 
-/** @brief 发一帧 MIT 位置控制并延时 1ms（vel 前馈固定为 0，保持调参时序） */
+/** @brief 发一帧 MIT 位置控制并延时 1ms（vel 前馈固定为 0；torq 限幅在 ±10 Nm 内防 uint 溢出） */
 static void MitCtrl(uint16_t id, float pos, float kp, float kd, float torq)
 {
-    DM_motor_MIT_ctrl(&hcan2, id, pos, 0.0f, kp, kd, torq);
+    DM_motor_MIT_ctrl(&hcan2, id, pos, 0.0f, kp, kd,
+                      CLAMP(torq, -MIT_TORQ_SAFE_MAX, MIT_TORQ_SAFE_MAX));
     osDelay(1);
 }
 
@@ -309,6 +333,9 @@ void Gimbal_Task(void const * argument)
 
         Gimbal_ReportAimState();
 
+        if (gimbal_mode != GIMBAL_MODE_BACK)
+            aim_pitch_int_out = 0.0f;   /* 离开 BACK 自瞄即清零积分，下次进入无积分残留 */
+
         /* 状态机：0x1 / 0x2 / 0x3 目标位置(rad)、kp、kd、torq 均与实测一致 */
         switch (gimbal_mode)
         {
@@ -345,7 +372,8 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
 #if GIMBAL_USE_AIM
                 Gimbal_AimUpdate();
-                MitCtrl(0x1, aim_pitch,         AIM_PITCH_KP, AIM_PITCH_KD, AIM_PITCH_GRAV);
+                MitCtrl(0x1, aim_pitch,         AIM_PITCH_KP, AIM_PITCH_KD,
+                        AIM_PITCH_GRAV + PitchIntTorqUpdate(aim_pitch - data_motor.Pit_motor_measure[0].pos));
                 MitCtrl(0x2, PITCH_BACK_POS,    500.0f, 5.0f, 3.8f);
                 MitCtrl(0x3, aim_yaw,           AIM_YAW_KP, AIM_YAW_KD, 0.0f);
 #else
