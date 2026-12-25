@@ -72,7 +72,7 @@ float aim_yaw, aim_pitch;                  /* 本拍下发的自瞄目标（rad�
 float aim_start_yaw, aim_start_pitch;      /* 进 BACK 时的电机角（rad），调试用 */
 float aim_acc_yaw, aim_acc_pitch;          /* 目标相对起点的偏移（rad），调试用 */
 
-volatile float aim_yaw_kp         = 260.0f; /* yaw 位置环 KP（实机扫参最优，仍可在线调） */
+volatile float aim_yaw_kp         = 220.0f; /* yaw 位置环 KP（实机扫参最优，仍可在线调） */
 volatile float aim_yaw_kd         = 2.9f;   /* yaw 位置环 KD */
 volatile float aim_pitch_kp       = 250.0f; /* pitch 位置环 KP */
 volatile float aim_pitch_kd       = 4.4f;   /* pitch 位置环 KD */
