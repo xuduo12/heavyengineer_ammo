@@ -82,6 +82,8 @@ volatile float aim_pitch_int_max  = 3.5f;   /* 积分输出上限(Nm) */
 volatile float aim_pitch_int_gate = 0.03f;  /* 条件积分误差门限(rad)，超门限冻结防过冲 */
 volatile float aim_pitch_int_out  = 0.0f;   /* 当前积分前馈输出(Nm)，非 BACK 自动清零 */
 
+volatile float aim_yaw_vel_ff_gain = 0.7f;  /* yaw 速度前馈比例，0 为关闭 */
+volatile float aim_yaw_vel_ff      = 0.0f;  /* 当前 yaw 速度前馈(rad/s)，调试用 */
 static uint32_t fade_t0_ms         = 0;     /* 本次进入 BACK 的时刻 */
 static float fade_from_yaw, fade_from_pitch; /* 进 BACK 瞬间的编码器角 */
 #endif
@@ -105,12 +107,16 @@ static float   back_pos0    = 0.0f;        /* 摇杆 BACK 模式的电机基准�
  * 电机发送辅助
  * ========================================================================== */
 
-/** @brief 发 MIT 位置控制并延时 1ms（vel 前馈 0，torq 限幅防编码溢出） */
-static void MitCtrl(uint16_t id, float pos, float kp, float kd, float torq)
+/** @brief 发 MIT 控制并延时 1ms（vel/torq 均限幅在编码量程内） */
+static void MitCtrlVel(uint16_t id, float pos, float vel, float kp, float kd, float torq)
 {
-    DM_motor_MIT_ctrl(&hcan2, id, pos, 0.0f, kp, kd,
+    DM_motor_MIT_ctrl(&hcan2, id, pos, CLAMP(vel, -20.0f, 20.0f), kp, kd,
                       CLAMP(torq, -MIT_TORQ_SAFE_MAX, MIT_TORQ_SAFE_MAX));
     osDelay(1);
+}
+static void MitCtrl(uint16_t id, float pos, float kp, float kd, float torq)
+{
+    MitCtrlVel(id, pos, 0.0f, kp, kd, torq);
 }
 
 /** @brief 上报电机无故障时使能三路（有故障的电机跳过） */
@@ -273,6 +279,22 @@ static float PitchIntTorqUpdate(float err)
         aim_pitch_int_out += aim_pitch_int_ki * err * AIM_PERIOD_S;
     return CLAMP(aim_pitch_int_out, aim_pitch_int_min, aim_pitch_int_max);
 }
+
+/** @brief yaw 目标速度前馈（一阶低通滤波目标微分，抑制位置环对运动的制动滞后） */
+static float YawVelFeedforward(float target)
+{
+    static float prev_target = 0.0f, lp = 0.0f;
+    static uint32_t last_ms = 0;
+    uint32_t now = HAL_GetTick();
+    if ((uint32_t)(now - last_ms) > 20u) { prev_target = target; lp = 0.0f; } /* 重入 BACK 复位微分状态 */
+    last_ms = now;
+
+    float raw = (target - prev_target) / AIM_PERIOD_S;
+    prev_target = target;
+    lp += 0.12f * (raw - lp);                       /* α=0.12，截止约 5 Hz */
+    aim_yaw_vel_ff = CLAMP(lp * aim_yaw_vel_ff_gain, -8.0f, 8.0f);
+    return aim_yaw_vel_ff;
+}
 #endif
 
 /** @brief 向自瞄上位机上报编码器真实角度（rad）及就绪/故障状态 */
@@ -373,7 +395,8 @@ void Gimbal_Task(void const * argument)
                 MitCtrl(0x1, aim_pitch,         aim_pitch_kp, aim_pitch_kd,
                         AIM_PITCH_GRAV + PitchIntTorqUpdate(aim_pitch - data_motor.Pit_motor_measure[0].pos));
                 MitCtrl(0x2, PITCH_BACK_POS,    500.0f, 5.0f, 3.8f);
-                MitCtrl(0x3, aim_yaw,           AIM_YAW_KP, AIM_YAW_KD, 0.0f);
+                MitCtrlVel(0x3, aim_yaw,        YawVelFeedforward(aim_yaw),
+                        AIM_YAW_KP, AIM_YAW_KD, 0.0f);
 #else
                 {
                     float off_deg = PitchStickDeg();
