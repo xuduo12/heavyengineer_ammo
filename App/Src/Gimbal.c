@@ -50,7 +50,7 @@
 #define AIM_PITCH_KD       3.0f
 #define AIM_PITCH_GRAV    (-7.5f)
 #define AIM_YAW_KP        70.0f
-#define AIM_YAW_KD         1.5f
+#define AIM_YAW_KD         2.5f
 
 #define DEG2RAD           (3.14159265f / 180.0f)
 #define RAD2DEG           (180.0f / 3.14159265f)
