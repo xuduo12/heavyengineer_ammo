@@ -89,7 +89,7 @@ static float fade_from_yaw, fade_from_pitch; /* 进 BACK 瞬间的编码器角 *
 #define GRAV_TAB_N      9
 #define GRAV_TAB_X0     0.40f
 #define GRAV_TAB_DX     0.10f
-float pitch_grav_tab[GRAV_TAB_N] = {-7.286f, -6.669f, -6.535f, -6.732f, -7.007f, -7.213f, -7.234f, -6.818f, -5.860f};
+float pitch_grav_tab[GRAV_TAB_N] = {-6.787f, -6.331f, -6.399f, -6.772f, -7.275f, -7.650f, -7.691f, -7.171f, -5.889f};
 volatile uint8_t pitch_grav_tab_en    = 1;  /* 1=使用角度前馈表，0=固定 AIM_PITCH_GRAV */
 volatile uint8_t pitch_grav_cal_cmd   = 0;  /* 在线写 1 开始标定，写 2 中止 */
 volatile uint8_t pitch_grav_cal_state = 0;  /* 0空闲 1标定中 2完成 3中止 */
