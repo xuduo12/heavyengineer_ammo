@@ -44,53 +44,24 @@
 #define B2F_DONE_POS      0.01f         /* BACK2FRONT: pos1 < 0.01 即到达 FRONT */
 
 /* ==========================================================================
- * 自瞄 MIT 增益（已实测调参，数值勿随意改；-7.4 为 0x1 重力补偿前馈）
+ * 自瞄参数与节拍（yaw 用固定宏；pitch 的 KP/KD 为下方 volatile 变量，可在线调）
  * ========================================================================== */
-#define AIM_PITCH_KP      150.0f
-#define AIM_PITCH_KD       3.0f
-#define AIM_PITCH_GRAV    (-7.5f)
+#define GIMBAL_TICK_DIV   4           /* 1ms 基准 4 分频 = 4ms 周期 */
+#define AIM_PERIOD_S      (GIMBAL_TICK_DIV * 0.001f)
+#define MIT_TORQ_SAFE_MAX 9.8f        /* DM MIT 力矩编码 ±10 Nm，留余量防 uint 溢出 */
+
+#define AIM_PITCH_GRAV    (-7.5f)     /* 0x1 重力补偿前馈(Nm) */
 #define AIM_YAW_KP        120.0f
 #define AIM_YAW_KD         1.5f
-
-/* 绝对角方向系数：默认与上行状态帧上报的编码器角度坐标一致（1.0f）。
- * 若上位机 pitch 按"上正下负"协议角下发且与编码器方向相反，把 AIM_PITCH_SIGN 改为 -1.0f。 */
-#define AIM_YAW_SIGN       1.0f
+#define AIM_YAW_SIGN       1.0f       /* 绝对角方向系数（编码器坐标为正；反相则改 -1） */
 #define AIM_PITCH_SIGN     1.0f
 
 #define DEG2RAD           (3.14159265f / 180.0f)
 #define RAD2DEG           (180.0f / 3.14159265f)
 #define CLAMP(v, lo, hi)  ((v) > (hi) ? (hi) : ((v) < (lo) ? (lo) : (v)))
 
-/* 俯仰自瞄积分前馈（补偿重力残差与静摩擦，减小纯 PD 的稳态死区）：
- * 输出加在 MIT 的 torq 前馈上，通过条件积分（只在误差小于 gate 时累积）和限幅防过冲。
- * 这些变量都是 volatile 全局量，可用 EmberProbe 在线改；把 aim_pitch_int_ki 设为 0 即关闭。 */
-#define AIM_PERIOD_S       0.004f     /* 任务周期 4ms（1ms 基准 × GIMBAL_TICK_DIV=4） */
-#define MIT_TORQ_SAFE_MAX  9.8f       /* DM MIT 编码范围 ±10 Nm，留安全余量防 uint 溢出 */
-
-volatile float aim_pitch_kp       = 250.0f;  /* 自瞄 pitch 位置环 KP（在线可调，可用 aim_pitch_int_ki=0 配合试纯 PD） */
-volatile float aim_pitch_kd       = 4.4f;    /* 自瞄 pitch 位置环 KD（随 KP 同步放大保阻尼，防过冲） */
-volatile float aim_pitch_int_ki   = 40.0f;   /* 积分增益 Nm/(rad·s)，0 = 关闭积分 */
-volatile float aim_pitch_int_min  = -2.2f;   /* 负向积分限幅(Nm)：GRAV=-7.5，负向太大会逼近 -10 Nm */
-volatile float aim_pitch_int_max  = 3.5f;    /* 正向积分限幅(Nm) */
-volatile float aim_pitch_int_gate = 0.03f;   /* 条件积分门限(rad)，大误差时冻结防突变过冲 */
-volatile float aim_pitch_int_out  = 0.0f;    /* 调试可读：当前积分前馈输出(Nm)，非 BACK 态自动清零 */
-
-/** @brief 俯仰积分前馈更新：条件积分 + 输出限幅（非 BACK 时清零由主循环调用前处理） */
-static float PitchIntTorqUpdate(float err)
-{
-    if ((err > -aim_pitch_int_gate) && (err < aim_pitch_int_gate))
-    {
-        aim_pitch_int_out += aim_pitch_int_ki * err * AIM_PERIOD_S;
-        aim_pitch_int_out  = CLAMP(aim_pitch_int_out, aim_pitch_int_min, aim_pitch_int_max);
-    }
-    return CLAMP(aim_pitch_int_out, aim_pitch_int_min, aim_pitch_int_max);
-}
-
-/* 任务节拍：1ms 基准分频到 4ms（250Hz） */
-#define GIMBAL_TICK_DIV   4
-
 /* ==========================================================================
- * 外部数据 / 全局调试量
+ * 外部数据 / 全局调试与在线调参量（volatile 均可用 EmberProbe 在线修改）
  * ========================================================================== */
 extern data_motor_t data_motor;
 extern data_rc_t    data_rc;
@@ -98,9 +69,17 @@ extern data_rc_t    data_rc;
 gimbal_mode_e gimbal_mode = GIMBAL_MODE_ZERO;
 
 #if GIMBAL_USE_AIM
-float aim_yaw, aim_pitch;                  /* 本拍下发的自瞄目标（rad），调试可读 */
-float aim_start_yaw, aim_start_pitch;      /* 进 BACK 时的起点（rad），调试参考 */
-float aim_acc_yaw, aim_acc_pitch;          /* 调试量：目标相对 aim_start_* 的偏移（rad） */
+float aim_yaw, aim_pitch;                  /* 本拍下发的自瞄目标（rad） */
+float aim_start_yaw, aim_start_pitch;      /* 进 BACK 时的电机角（rad），调试用 */
+float aim_acc_yaw, aim_acc_pitch;          /* 目标相对起点的偏移（rad），调试用 */
+
+volatile float aim_pitch_kp       = 250.0f; /* pitch 位置环 KP */
+volatile float aim_pitch_kd       = 4.4f;   /* pitch 位置环 KD */
+volatile float aim_pitch_int_ki   = 40.0f;  /* 积分力矩前馈增益 Nm/(rad·s)，0 为关闭 */
+volatile float aim_pitch_int_min  = -2.2f;  /* 积分输出下限(Nm)，负向须避开 GRAV+int≈-10 饱和 */
+volatile float aim_pitch_int_max  = 3.5f;   /* 积分输出上限(Nm) */
+volatile float aim_pitch_int_gate = 0.03f;  /* 条件积分误差门限(rad)，超门限冻结防过冲 */
+volatile float aim_pitch_int_out  = 0.0f;   /* 当前积分前馈输出(Nm)，非 BACK 自动清零 */
 #endif
 
 /* 调参假目标（GIMBAL_TEST_TARGET=1 时生效，可用 EmberProbe 在线改） */
@@ -122,7 +101,7 @@ static float   back_pos0    = 0.0f;        /* 摇杆 BACK 模式的电机基准�
  * 电机发送辅助
  * ========================================================================== */
 
-/** @brief 发一帧 MIT 位置控制并延时 1ms（vel 前馈固定为 0；torq 限幅在 ±10 Nm 内防 uint 溢出） */
+/** @brief 发 MIT 位置控制并延时 1ms（vel 前馈 0，torq 限幅防编码溢出） */
 static void MitCtrl(uint16_t id, float pos, float kp, float kd, float torq)
 {
     DM_motor_MIT_ctrl(&hcan2, id, pos, 0.0f, kp, kd,
@@ -244,18 +223,7 @@ static void Gimbal_OnModeChanged(gimbal_mode_e prev_mode)
 }
 
 #if GIMBAL_USE_AIM
-/**
- * @brief 自瞄目标更新（绝对角法，结果写入全局 aim_yaw / aim_pitch）
- *
- * 上位机下发的是绝对目标角（编码器坐标，rad），直接作为目标：
- *   aim_yaw   = AIM_YAW_SIGN   * data_miniPC_aim.yaw_abs
- *   aim_pitch = AIM_PITCH_SIGN * data_miniPC_aim.pitch_abs
- *   每拍刷新（不依赖 frame_seq，重复/相同角度也能正常跟踪，不会漏帧或重复累加）。
- *   统一做机械软限位钳制，防止上位机发出越界角。
- *
- * 离线（看门狗 300ms 无有效目标帧）：目标跟随当前编码器位置，松手保持在原地附近，
- * 不会往 0 或限位突跳；重新上线后按绝对目标角平滑跟随（由位置环自身过渡）。
- */
+/** @brief 自瞄目标更新（绝对角直取；离线跟随编码器角；统一软限位） */
 static void Gimbal_AimUpdate(void)
 {
     if (miniPC_target_online(HAL_GetTick()))
@@ -276,9 +244,16 @@ static void Gimbal_AimUpdate(void)
     aim_yaw   = CLAMP(aim_yaw,   YAW_POS_MIN,   YAW_POS_MAX);
     aim_pitch = CLAMP(aim_pitch, PITCH_POS_MIN, PITCH_POS_MAX);
 
-    /* 调试量：相对进 BACK 起点偏移，仅用于观察，不参与控制 */
-    aim_acc_yaw   = aim_yaw   - aim_start_yaw;
+    aim_acc_yaw   = aim_yaw   - aim_start_yaw;   /* 仅调试参考 */
     aim_acc_pitch = aim_pitch - aim_start_pitch;
+}
+
+/** @brief pitch 积分力矩前馈：门限内积分并限幅，超门限冻结 */
+static float PitchIntTorqUpdate(float err)
+{
+    if (err > -aim_pitch_int_gate && err < aim_pitch_int_gate)
+        aim_pitch_int_out += aim_pitch_int_ki * err * AIM_PERIOD_S;
+    return CLAMP(aim_pitch_int_out, aim_pitch_int_min, aim_pitch_int_max);
 }
 #endif
 
@@ -335,8 +310,10 @@ void Gimbal_Task(void const * argument)
 
         Gimbal_ReportAimState();
 
+#if GIMBAL_USE_AIM
         if (gimbal_mode != GIMBAL_MODE_BACK)
-            aim_pitch_int_out = 0.0f;   /* 离开 BACK 自瞄即清零积分，下次进入无积分残留 */
+            aim_pitch_int_out = 0.0f;   /* 非自瞄态清零积分前馈 */
+#endif
 
         /* 状态机：0x1 / 0x2 / 0x3 目标位置(rad)、kp、kd、torq 均与实测一致 */
         switch (gimbal_mode)
