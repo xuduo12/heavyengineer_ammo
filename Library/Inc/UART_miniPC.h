@@ -8,8 +8,8 @@
   * 角度编码（上下行一致）：int16 小端，1 LSB = 1e-4 rad。
   *
   *   下行 CMD=0x01 目标帧（括号内为帧内字节偏移）：
-  *     yaw   int16 (5..6)    横向增量 delta，弧度
-  *     pitch int16 (7..8)    纵向增量 delta，弧度（协议"上正下负"）
+  *     yaw   int16 (5..6)    绝对目标角 yaw（弧度），编码器坐标
+  *     pitch int16 (7..8)    绝对目标角 pitch（弧度），编码器坐标（见 Gimbal.c AIM_PITCH_SIGN）
   *     fire  uint8 (9)       1=请求单发
   *     flags uint8 (10)      bit0=request_arm  bit1=host_ready  bit2=debug
   *     保留  (11..12)
@@ -24,8 +24,9 @@
   * 调用约定：
   *   1. Data_Task 开头调 miniPC_Init()，每拍循环调 miniPC_PollTask()（解析 + 回发状态帧）；
   *   2. 控制任务填 miniPC_set_state(...) 更新上报的编码器角度与状态；
-  *   3. 目标为"增量"语义：frame_seq 变化时累加 yaw_abs / pitch_abs，
-  *      在线状态用 miniPC_target_online(now) 判断（看门狗 300ms）。
+  *   3. 目标为"绝对角"语义：yaw_abs / pitch_abs 直接是目标角（编码器坐标，rad），
+  *      在线时由控制层直接采用，不再累加；在线状态用 miniPC_target_online(now)
+  *      判断（看门狗 300ms）。上行状态角同样是编码器 rad，上下行坐标保持一致。
   */
 #ifndef UART_MINIPC
 #define UART_MINIPC
@@ -62,10 +63,12 @@
 #define UART_MINIPC_ANG_RAW(x)       ((int16_t)((x) / UART_MINIPC_ANG_LSB))
 #define UART_MINIPC_ANG_RAD(raw)     ((float)(raw) * UART_MINIPC_ANG_LSB)
 
-/* 单帧载荷限幅（弧度）：yaw ±90°，pitch -30..45° */
+/* 单帧绝对目标角载荷限幅（弧度）：此处只做合法性粗限幅，
+ * 实际机械/软限位由 Gimbal.c 按 PITCH_POS_MIN/MAX、YAW_POS_MIN/MAX 统一钳制。
+ * pitch 必须覆盖编码器自瞄范围 [0.27829, 1.32734]。 */
 #define UART_MINIPC_YAW_LIMIT        1.5707963f
-#define UART_MINIPC_PITCH_MIN        (-0.5235988f)
-#define UART_MINIPC_PITCH_MAX        0.7853982f
+#define UART_MINIPC_PITCH_MIN        (-1.0f)
+#define UART_MINIPC_PITCH_MAX        2.0f
 
 /* host flags 位定义 */
 #define UART_MINIPC_FLAG_REQUEST_ARM 0x01
@@ -90,11 +93,11 @@
 /* 上行状态帧周期：10ms = 100Hz */
 #define UART_MINIPC_STATE_PERIOD_MS  10
 
-/** 下行目标：增量语义（单位 rad），由控制层累加 */
+/** 下行目标：绝对角语义（单位 rad），直接使用 */
 typedef struct
 {
-    float    yaw_abs;      /* 本帧 yaw 增量 */
-    float    pitch_abs;    /* 本帧 pitch 增量（协议方向，控制层决定符号） */
+    float    yaw_abs;      /* 绝对目标 yaw 角（编码器坐标 rad） */
+    float    pitch_abs;    /* 绝对目标 pitch 角（编码器坐标 rad） */
     uint8_t  fire;         /* 1=请求单发 */
     uint8_t  flags;        /* UART_MINIPC_FLAG_* */
     uint32_t rx_ms;        /* 最近一次合法帧的 HAL_GetTick() */
