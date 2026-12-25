@@ -270,8 +270,9 @@ static void Gimbal_AimUpdate(void)
 static float PitchIntTorqUpdate(float err)
 {
     if (err > -aim_pitch_int_gate && err < aim_pitch_int_gate)
-        aim_pitch_int_out += aim_pitch_int_ki * err * AIM_PERIOD_S;
-    return CLAMP(aim_pitch_int_out, aim_pitch_int_min, aim_pitch_int_max);
+        aim_pitch_int_out = CLAMP(aim_pitch_int_out + aim_pitch_int_ki * err * AIM_PERIOD_S,
+                                  aim_pitch_int_min, aim_pitch_int_max);
+    return aim_pitch_int_out;
 }
 #endif
 
