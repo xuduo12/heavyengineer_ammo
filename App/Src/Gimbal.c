@@ -307,14 +307,14 @@ static uint8_t PitchGravCalStep(float pos, float vel, float *torq_out)
 {
     static float cal_ref, cal_int, cal_sum[GRAV_TAB_N], acc_sum;
     static uint32_t node_t0;
-    static uint8_t phase, acc_n;
+    static uint8_t phase, acc_n, cal_cnt[GRAV_TAB_N];
 
     uint32_t now = HAL_GetTick();
     if (pitch_grav_cal_state != 1)
     {
         if (pitch_grav_cal_cmd == 1)
         {
-            for (int i = 0; i < GRAV_TAB_N; i++) cal_sum[i] = 0.0f;
+            for (int i = 0; i < GRAV_TAB_N; i++) { cal_sum[i] = 0.0f; cal_cnt[i] = 0; }
             pitch_grav_cal_cmd   = 0;
             pitch_grav_cal_state = 1;
             pitch_grav_cal_step  = 0;
@@ -369,12 +369,14 @@ static uint8_t PitchGravCalStep(float pos, float vel, float *torq_out)
         {
             float val = acc_n ? (acc_sum / (float)acc_n) : (-7.5f + cal_int);
             cal_sum[k] += CLAMP(val, -9.5f, 2.0f);
+            cal_cnt[k]++;
             pitch_grav_cal_step++;
             phase = 0;
-            if (pitch_grav_cal_step >= 2 * GRAV_TAB_N)
+            if (pitch_grav_cal_step >= (2 * GRAV_TAB_N - 1))
             {
                 float avg[GRAV_TAB_N];
-                for (int i = 0; i < GRAV_TAB_N; i++) avg[i] = cal_sum[i] * 0.5f;
+                for (int i = 0; i < GRAV_TAB_N; i++)
+                    avg[i] = cal_cnt[i] ? (cal_sum[i] / (float)cal_cnt[i]) : AIM_PITCH_GRAV;
                 for (int i = 0; i < GRAV_TAB_N; i++)
                 {
                     float v = (i == 0 || i == GRAV_TAB_N - 1)
