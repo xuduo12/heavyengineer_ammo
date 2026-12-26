@@ -31,6 +31,7 @@
 #define PITCH_FRONT02_POS  (-0.00858f)  /* FRONT / BACK2FRONT 的 0x2 目标 */
 #define PITCH_BACK_POS     1.25f        /* 0x2 后向档位固定目标 */
 #define PITCH_F2B01_POS    1.15988f     /* FRONT2BACK 的 0x1 目标 */
+#define B2F_RATE           0.5f         /* BACK2FRONT 过渡目标角斜坡速度(rad/s) */
 #define PITCH_DIAOSHE_POS  0.27829f     /* 吊射 0x1 目标（暂未启用） */
 
 /* 过渡态到位判定门限（看 0x2 电机位置） */
@@ -81,6 +82,8 @@ volatile float aim_pitch_int_out  = 0.0f;
 
 static uint32_t fade_t0_ms = 0;
 static float fade_from_yaw, fade_from_pitch;
+static uint32_t b2f_t0_ms = 0;      /* BACK2FRONT 过渡开始时刻 */
+static float    b2f_p0, b2f_p1;     /* BACK2FRONT 过渡开始时的 0x1/0x2 角度 */
 
 float pitch_grav_tab[GRAV_TAB_N] = {-6.787f, -6.331f, -6.399f, -6.772f, -7.275f,
                                     -7.650f, -7.691f, -7.171f, -5.889f};
@@ -208,6 +211,12 @@ static void Gimbal_ManualEnter(void)
 /** @brief 模式切换沿：进 BACK 先按手动就绪（等视觉标志再切自瞄）；其他切换将 yaw 目标归 0 */
 static void Gimbal_OnModeChanged(gimbal_mode_e prev_mode)
 {
+    if (gimbal_mode == GIMBAL_MODE_BACK2FRONT)
+    {
+        b2f_t0_ms = HAL_GetTick();
+        b2f_p0    = data_motor.Pit_motor_measure[0].pos;
+        b2f_p1    = data_motor.Pit_motor_measure[1].pos;
+    }
 #if GIMBAL_USE_AIM
     aim_active       = 0;
     aim_last_true_ms = 0;
@@ -489,7 +498,7 @@ void Gimbal_Task(void const * argument)
             /* 前向：拨杆 1 走 FRONT2BACK，0 回 ZERO */
             case GIMBAL_MODE_FRONT:
                 Gimbal_EnableMotors();
-                MitCtrl(0x1, PITCH_FRONT_POS,   150.0f, 1.0f, 1.0f);
+                MitCtrl(0x1, PITCH_FRONT_POS,   250.0f, 4.4f, PitchGravLut(PITCH_FRONT_POS));
                 MitCtrl(0x2, PITCH_FRONT02_POS, 300.0f, 5.0f, -1.8f);
                 MitCtrl(0x3, Gimbal_YawTarget(), 200.0f, 0.5f, 0.0f);
                 if (status != last_status)
@@ -557,11 +566,17 @@ void Gimbal_Task(void const * argument)
                 }
                 break;
 
-            /* BACK -> FRONT 过渡：pos1 < B2F_DONE_POS 完成 */
+            /* BACK -> FRONT 过渡：目标按 B2F_RATE 斜坡从进入时角度降到 FRONT 目标，
+             * 配足增益与重力前馈；pos1 < B2F_DONE_POS 完成 */
             case GIMBAL_MODE_BACK2FRONT:
                 Gimbal_EnableMotors();
-                MitCtrl(0x1, PITCH_FRONT_POS,   6.0f, 1.0f, 1.0f);
-                MitCtrl(0x2, PITCH_FRONT02_POS, 10.0f, 3.0f, -0.7f);
+                {
+                    float step = B2F_RATE * (float)(HAL_GetTick() - b2f_t0_ms) * 0.001f;
+                    float tgt0 = CLAMP(b2f_p0 - step, PITCH_FRONT_POS,   b2f_p0);
+                    float tgt1 = CLAMP(b2f_p1 - step, PITCH_FRONT02_POS, b2f_p1);
+                    MitCtrl(0x1, tgt0, 250.0f, 4.4f, PitchGravLut(tgt0));
+                    MitCtrl(0x2, tgt1, 300.0f, 5.0f, -1.8f);
+                }
                 MitCtrl(0x3, Gimbal_YawTarget(), 200.0f, 0.5f, 0.0f);
                 if (pos1 < B2F_DONE_POS)
                 {
