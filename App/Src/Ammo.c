@@ -58,7 +58,7 @@
 #define AMMO_PERIOD_MS        2          /* 本任务控制周期（ms），即 500Hz（分频后每拍 2ms） */
 #define AMMO_TICK_DIV         2          /* 1ms 基准分频：每 2 拍执行一次 */
 #define SHOOT_FLAG_HOLD_MS    4500       /* 打出一发后 shoot_flag 保持 0 的时间（ms） */
-#define MOTOR_FLT_FS_HZ       2000.0f    /* 转速滤波采样率（Hz），与 CAN 反馈频率 1kHz 一致 */
+#define MOTOR_FLT_FS_HZ       1000.0f    /* 转速滤波采样率（Hz），与 CAN 反馈频率 1kHz 一致 */
 #define AMMO_ARM_BLANK_MS     6000       /* 刚进入发射状态后的空转屏蔽时间（ms），期间不算发弹 */
 #define AMMO_DETECT_MOTOR     3          /* 发弹检测用哪一路下标：3 = ammo1up(0x204) 一级上轮 */
 #define AMMO_MOTOR_NUM        6          /* 摩擦轮总数量 */
@@ -68,8 +68,8 @@
 
 /* ---- 拨盘速度环 PID 与卡弹判定参数 ---- */
 /* 拨盘速度环增量 PID 默认值（滤波反馈 + 状态切换清 PID，初始值待实测整定；trig_kp/ki/kd 在线可调） */
-#define TRIGGER_PID_KP        6.0f     /* 拨盘速度环 Kp（增量式 + 2ms 周期，实测稳定上限附近，仅留少量阻尼） */
-#define TRIGGER_PID_KI        0.05f     /* 拨盘速度环 Ki（空载实测稳定跟踪 -500rpm±30） */
+#define TRIGGER_PID_KP        5.5f     /* 拨盘速度环 Kp（增量式 + 2ms 周期，实测稳定上限附近，仅留少量阻尼） */
+#define TRIGGER_PID_KI        0.1f     /* 拨盘速度环 Ki（空载实测稳定跟踪 -500rpm±30） */
 #define TRIGGER_PID_KD        0.5f       /* 拨盘速度环 Kd（差分放大噪声，置 0） */
 #define TRIGGER_PID_MAX_OUT   15000.0f   /* 拨盘输出电流限幅 */
 #define TRIGGER_PID_MAX_IOUT  12000.0f   /* 拨盘积分限幅（0 = 不限幅） */
