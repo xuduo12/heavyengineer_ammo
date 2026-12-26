@@ -67,9 +67,10 @@
 #define USE_ADRC              0          /* 摩擦轮速度环算法：1 = 用 ADRC（改这里需把上面 USE_PID 设 0） */
 
 /* ---- 拨盘速度环 PID 与卡弹判定参数 ---- */
-#define TRIGGER_PID_KP        10.0f      /* 拨盘速度环 Kp */
-#define TRIGGER_PID_KI        1.5f       /* 拨盘速度环 Ki */
-#define TRIGGER_PID_KD        2.5f       /* 拨盘速度环 Kd */
+/* 拨盘速度环增量 PID 默认值（初始保守值，避免输出打满振荡；trig_kp/ki/kd 在线可调） */
+#define TRIGGER_PID_KP        0.8f       /* 拨盘速度环 Kp */
+#define TRIGGER_PID_KI        0.3f       /* 拨盘速度环 Ki */
+#define TRIGGER_PID_KD        0.0f       /* 拨盘速度环 Kd */
 #define TRIGGER_PID_MAX_OUT   15000.0f   /* 拨盘输出电流限幅 */
 #define TRIGGER_PID_MAX_IOUT  12000.0f   /* 拨盘积分限幅（0 = 不限幅） */
 
@@ -180,12 +181,15 @@ typedef enum
 } trigger_state_e;
 
 static pid_type_def    trigger_pid;                                            /* 拨盘速度环 PID */
-static const fp32      trigger_pid_param[3] = {TRIGGER_PID_KP, TRIGGER_PID_KI, TRIGGER_PID_KD};
+static const fp32      trigger_pid_param[3] = {TRIGGER_PID_KP, TRIGGER_PID_KI, TRIGGER_PID_KD};  /* 初始值，运行中由 trig_kp/ki/kd 覆盖 */
 static trigger_state_e trigger_state     = TRIGGER_IDLE;
 static uint16_t        trigger_ticks     = 0;     /* 当前状态已运行拍数 */
 static uint16_t        trigger_stall_n   = 0;     /* 连续满足"转不动"的拍数 */
 static uint16_t        trigger_stall_cnt = 0;     /* 累计卡弹退弹次数 */
 static uint16_t        trigger_shot_seen = 0;     /* 已响应的发弹计数（掉速检测 ammo_drop_count） */
+volatile float         trig_kp = TRIGGER_PID_KP;  /* 在线可调：拨盘速度环 Kp */
+volatile float         trig_ki = TRIGGER_PID_KI;  /* 在线可调：拨盘速度环 Ki */
+volatile float         trig_kd = TRIGGER_PID_KD;  /* 在线可调：拨盘速度环 Kd */
 static TickType_t      trigger_hold_until = 0;    /* 打出一发后的拨盘暂停截止时刻 */
 
 /* ==========================================================================
@@ -395,6 +399,9 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
     }
 
     const float rpm = (float)data_motor.Trigger_motor_measure.speed_rpm;
+    trigger_pid.Kp = trig_kp;   /* 每拍同步在线参数 */
+    trigger_pid.Ki = trig_ki;
+    trigger_pid.Kd = trig_kd;
 
     switch (trigger_state)
     {
