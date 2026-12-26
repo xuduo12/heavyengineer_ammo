@@ -28,8 +28,8 @@
  * ========================================================================== */
 
 /* 拨盘转速（rpm，带符号：负值=正常拨弹方向） */
-#define TRIGGER_SHOOT_RPM     (-500)   /* 正常拨弹目标转速 */
-#define TRIGGER_BACK_RPM      (500)    /* 卡弹退弹倒转目标转速 */
+#define TRIGGER_SHOOT_RPM     (-450)   /* 正常拨弹目标转速 */
+#define TRIGGER_BACK_RPM      (450)    /* 卡弹退弹倒转目标转速 */
 #define TRIGGER_DELAY_START_MS (4000)  /* 进发射后摩擦轮先转这么久(ms)，拨盘才启动 */
 
 /* 摩擦轮基准转速(rpm，填正数，转向由 _SIGN 决定)；下标对应 [0]ammo2up [1]ammo2left [2]ammo2right
@@ -38,12 +38,12 @@
  * 关系：一级(ammo1)比二级(ammo2)慢 500 rpm；每一级 up 比 left/right 快 200 rpm。
  *   二级: up 4674.6 / left,right 4774.6
  *   一级: up 4774.6 / left,right 4574.6 */
-#define AMMO2UP_RPM           4974.6f   /* ammo2up    [0] 0x201 基准转速 */
-#define AMMO2LEFT_RPM         4674.6f   /* ammo2left  [1] 0x202 基准转速 */
-#define AMMO2RIGHT_RPM        4674.6f   /* ammo2right [2] 0x203 基准转速 */
-#define AMMO1UP_RPM           4474.6f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
-#define AMMO1LEFT_RPM         4274.6f   /* ammo1left  [4] 0x205 基准转速 */
-#define AMMO1RIGHT_RPM        4274.6f   /* ammo1right [5] 0x206 基准转速 */
+#define AMMO2UP_RPM           4474.6f   /* ammo2up    [0] 0x201 基准转速 */
+#define AMMO2LEFT_RPM         4174.6f   /* ammo2left  [1] 0x202 基准转速 */
+#define AMMO2RIGHT_RPM        4174.6f   /* ammo2right [2] 0x203 基准转速 */
+#define AMMO1UP_RPM           4074.6f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
+#define AMMO1LEFT_RPM         3874.6f   /* ammo1left  [4] 0x205 基准转速 */
+#define AMMO1RIGHT_RPM        3874.6f   /* ammo1right [5] 0x206 基准转速 */
 /* 安装方向：+1 同电机正向，-1 取反；目标转速 = SIGN * (基准 + 发数补偿) */
 #define AMMO2UP_SIGN          1.0f
 #define AMMO2LEFT_SIGN       (-1.0f)
@@ -58,7 +58,7 @@
 #define AMMO_PERIOD_MS        2          /* 本任务控制周期（ms），即 500Hz（分频后每拍 2ms） */
 #define AMMO_TICK_DIV         2          /* 1ms 基准分频：每 2 拍执行一次 */
 #define SHOOT_FLAG_HOLD_MS    4500       /* 打出一发后 shoot_flag 保持 0 的时间（ms） */
-#define MOTOR_FLT_FS_HZ       1000.0f    /* 转速滤波采样率（Hz），与 CAN 反馈频率 1kHz 一致 */
+#define MOTOR_FLT_FS_HZ       2000.0f    /* 转速滤波采样率（Hz），与 CAN 反馈频率 1kHz 一致 */
 #define AMMO_ARM_BLANK_MS     6000       /* 刚进入发射状态后的空转屏蔽时间（ms），期间不算发弹 */
 #define AMMO_DETECT_MOTOR     3          /* 发弹检测用哪一路下标：3 = ammo1up(0x204) 一级上轮 */
 #define AMMO_MOTOR_NUM        6          /* 摩擦轮总数量 */
