@@ -94,7 +94,7 @@ volatile uint8_t aim_active           = 0;   /* 1=BACK 内自瞄接管，0=遥�
 /* 手动 BACK 控制参数（在线可调） */
 volatile float man_pitch_kp   = 500.0f;
 volatile float man_pitch_kd   = 1.0f;
-volatile float man_pitch_torq = 1.0f;
+volatile float man_pitch_torq = 0.0f;   /* 手动 pitch 前馈微调(Nm)，重力前馈表之外叠加 */
 volatile float man_yaw_kp     = 300.0f;
 volatile float man_yaw_kd     = 0.5f;
 volatile float man_pitch_target = 0.0f;   /* 手动当前目标（调试可读） */
@@ -194,6 +194,9 @@ static float Gimbal_YawTarget(void)
 /** @brief 手动控制基准复位：以当前编码器角为零点、摇杆积分为 0（切换无跳变） */
 static void Gimbal_ManualEnter(void)
 {
+#if GIMBAL_USE_AIM
+    aim_pitch_int_out = 0.0f;
+#endif
     back_pos0 = data_motor.Pit_motor_measure[0].pos;
     SetPitchStickDeg(0.0f);
     yaw_pos0   = data_motor.Pit_motor_measure[2].pos;
@@ -461,8 +464,8 @@ void Gimbal_Task(void const * argument)
         Gimbal_ReportAimState();
 
 #if GIMBAL_USE_AIM
-        if (gimbal_mode != GIMBAL_MODE_BACK || !aim_active)
-            aim_pitch_int_out = 0.0f;   /* 非自瞄接管时清零积分前馈 */
+        if (gimbal_mode != GIMBAL_MODE_BACK)
+            aim_pitch_int_out = 0.0f;   /* 离开 BACK 清零积分前馈（自瞄/手动共用积分） */
 #endif
 
         /* 状态机：0x1 / 0x2 / 0x3 目标位置(rad)、kp、kd、torq 均与实测一致 */
@@ -541,7 +544,9 @@ void Gimbal_Task(void const * argument)
                     SetPitchStickDeg(off_deg);   /* 钳回积分量，防止无限累积 */
                     man_pitch_target = back_pos0 + off_deg * DEG2RAD;
                     man_yaw_target   = Gimbal_YawTarget();
-                    MitCtrl(0x1, man_pitch_target, man_pitch_kp, man_pitch_kd, man_pitch_torq);
+                    float p_torq = PitchGravLut(man_pitch_target) + man_pitch_torq
+                                 + PitchIntTorqUpdate(man_pitch_target - data_motor.Pit_motor_measure[0].pos);
+                    MitCtrl(0x1, man_pitch_target, man_pitch_kp, man_pitch_kd, p_torq);
                     MitCtrl(0x2, PITCH_BACK_POS,   500.0f, 5.0f, 4.5f);
                     MitCtrl(0x3, man_yaw_target,   man_yaw_kp,   man_yaw_kd,   0.0f);
                 }
