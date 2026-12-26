@@ -15,7 +15,7 @@
   *                           bit3=target_detected：1=视觉识别到装甲板（允许自瞄接管 BACK）
   *     保留  (11..12)
   *
-  *   上行 CMD=0x81 状态帧（10ms 周期回发，100Hz）：
+  *   上行 CMD=0x81 状态帧（5ms 周期回发，200Hz）：
   *     yaw   int16 (5..6)    编码器 yaw 真实角（弧度）
   *     pitch int16 (7..8)    编码器 pitch 真实角（弧度）
   *     status(9)             UART_MINIPC_ST_*
@@ -93,7 +93,7 @@
 #define UART_MINIPC_FAULT_OTHER      5
 
 /* 上行状态帧周期：10ms = 100Hz */
-#define UART_MINIPC_STATE_PERIOD_MS  10
+#define UART_MINIPC_STATE_PERIOD_MS  5
 
 /** 下行目标：绝对角语义（单位 rad），直接使用 */
 typedef struct
