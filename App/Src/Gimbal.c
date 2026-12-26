@@ -43,7 +43,8 @@
 #define AIM_PITCH_GRAV    (-7.5f)     /* 固定重力前馈(Nm)，标定表关闭或标定期间使用 */
 #define AIM_YAW_SIGN       1.0f       /* 绝对角方向系数（与编码器同向；反相改 -1） */
 #define AIM_PITCH_SIGN     1.0f
-#define AIM_FADE_MS        250u       /* 进 BACK 平滑切入时长(ms)，0 为关闭 */
+#define AIM_FADE_MS        250u       /* 进入自瞄平滑切入时长(ms)，0 为关闭 */
+#define AIM_RELEASE_HOLD_MS 200u      /* 目标标志消失后保持自瞄的防抖时间(ms) */
 
 /* 重力前馈表节点范围 */
 #define GRAV_TAB_N        9
@@ -85,6 +86,8 @@ volatile uint8_t pitch_grav_cal_state = 0;
 volatile uint8_t pitch_grav_cal_step  = 0;
 volatile uint8_t pitch_manual_en      = 0;
 volatile float pitch_manual_target    = 1.08f;
+volatile uint8_t aim_active           = 0;   /* 1=BACK 内自瞄接管，0=遥控器手动 */
+static uint32_t aim_last_true_ms      = 0;   /* 最近一次识别到装甲板的时刻(ms) */
 #endif
 
 float aim_test_yaw   = 0.40f;
@@ -96,9 +99,7 @@ static uint8_t yaw_inited = 0;
 static float   gimbal_yaw_deg   = 0.0f;  /* DT7 摇杆积分偏移(deg) */
 static float   gimbal_pitch_deg = 0.0f;
 #endif
-#if !GIMBAL_USE_AIM
-static float   back_pos0        = 0.0f;
-#endif
+static float   back_pos0        = 0.0f;  /* BACK 手动模式的 pitch 基准(rad) */
 
 /** @brief MIT 位置控制并延时 1ms（vel 前馈 0；torq 限幅 ±9.8 Nm 防编码溢出） */
 static void MitCtrl(uint16_t id, float pos, float kp, float kd, float torq)
@@ -127,7 +128,6 @@ static void Gimbal_RcIntegrate(void)
 #endif
 
 /* 按数据源读写摇杆积分偏移(deg)，屏蔽 DT7 / VT13 差异 */
-#if !GIMBAL_USE_AIM
 static float PitchStickDeg(void)
 {
 #if GIMBAL_RC_SOURCE == 1
@@ -144,7 +144,6 @@ static void SetPitchStickDeg(float deg)
     GIMBAL_RC.angle_pitch = deg;
 #endif
 }
-#endif
 static float YawStickDeg(void)
 {
 #if GIMBAL_RC_SOURCE == 1
