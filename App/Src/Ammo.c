@@ -36,14 +36,14 @@
  * [3]ammo1up(发弹检测用) [4]ammo1left [5]ammo1right */
 /* 60mm 摩擦轮，目标弹速 15 m/s：基准 rpm = 15/(π*0.06)*60 ≈ 4774.6。
  * 关系：一级(ammo1)比二级(ammo2)慢 500 rpm；每一级 up 比 left/right 快 200 rpm。
- *   二级: up 4974.6 / left,right 4774.6
- *   一级: up 4474.6 / left,right 4274.6 */
-#define AMMO2UP_RPM           4974.6f   /* ammo2up    [0] 0x201 基准转速 */
+ *   二级: up 5074.6 / left,right 4774.6
+ *   一级: up 4774.6 / left,right 4574.6 */
+#define AMMO2UP_RPM           5074.6f   /* ammo2up    [0] 0x201 基准转速 */
 #define AMMO2LEFT_RPM         4774.6f   /* ammo2left  [1] 0x202 基准转速 */
 #define AMMO2RIGHT_RPM        4774.6f   /* ammo2right [2] 0x203 基准转速 */
-#define AMMO1UP_RPM           4474.6f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
-#define AMMO1LEFT_RPM         4274.6f   /* ammo1left  [4] 0x205 基准转速 */
-#define AMMO1RIGHT_RPM        4274.6f   /* ammo1right [5] 0x206 基准转速 */
+#define AMMO1UP_RPM           4774.6f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
+#define AMMO1LEFT_RPM         4574.6f   /* ammo1left  [4] 0x205 基准转速 */
+#define AMMO1RIGHT_RPM        4574.6f   /* ammo1right [5] 0x206 基准转速 */
 /* 安装方向：+1 同电机正向，-1 取反；目标转速 = SIGN * (基准 + 发数补偿) */
 #define AMMO2UP_SIGN          1.0f
 #define AMMO2LEFT_SIGN       (-1.0f)
