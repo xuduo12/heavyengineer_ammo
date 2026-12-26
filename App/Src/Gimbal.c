@@ -5,7 +5,8 @@
   * 电机映射：0x1 = Pit[0] 俯仰主驱动(pitch)，0x2 = Pit[1] 俯仰从驱动(档位角，位置记为 pos1)，
   *           0x3 = Pit[2] 偏航(yaw)。
   * 模式来源：GIMBAL_RC.status_gimbal（0=停 1=BACK 2=FRONT）。
-  * 控制周期：vTaskDelayUntil 固定 5 ms（200 Hz），每拍三路 MIT 帧连续发送。
+  * 控制周期：vTaskDelayUntil 固定 5 ms（200 Hz）；每路 MIT 发送后保留 osDelay(1)，
+  * 5 ms 绝对节拍会吸收这些延时，保证整拍严格 200 Hz。
   */
 #include "Gimbal.h"
 #include "cmsis_os.h"
@@ -60,6 +61,7 @@ extern data_motor_t data_motor;
 extern data_rc_t    data_rc;
 
 gimbal_mode_e gimbal_mode = GIMBAL_MODE_ZERO;
+volatile uint32_t gimbal_tick_cnt = 0;   /* 控制拍计数（每 5ms +1，用于核对 200Hz） */
 
 #if GIMBAL_USE_AIM
 float aim_yaw, aim_pitch;
@@ -102,11 +104,12 @@ static float   gimbal_pitch_deg = 0.0f;
 #endif
 static float   back_pos0        = 0.0f;  /* BACK 手动模式的 pitch 基准(rad) */
 
-/** @brief 发一帧 MIT 位置控制（vel 前馈 0；torq 限幅 ±9.8 Nm 防编码溢出；不阻塞） */
+/** @brief 发一帧 MIT 位置控制并延时 1ms（vel 前馈 0；torq 限幅 ±9.8 Nm 防编码溢出） */
 static void MitCtrl(uint16_t id, float pos, float kp, float kd, float torq)
 {
     DM_motor_MIT_ctrl(&hcan2, id, pos, 0.0f, kp, kd,
                       CLAMP(torq, -MIT_TORQ_SAFE_MAX, MIT_TORQ_SAFE_MAX));
+    osDelay(1);
 }
 
 static void Gimbal_EnableMotors(void)
@@ -425,6 +428,7 @@ void Gimbal_Task(void const * argument)
 
     while (1)
     {
+        gimbal_tick_cnt++;
         uint8_t status = GIMBAL_RC.status_gimbal;         /* 0=停 1=BACK 2=FRONT */
         float   pos1   = data_motor.Pit_motor_measure[1].pos;
 
