@@ -42,8 +42,8 @@
 #define AMMO2LEFT_RPM         4074.6f   /* ammo2left  [1] 0x202 基准转速 */
 #define AMMO2RIGHT_RPM        4074.6f   /* ammo2right [2] 0x203 基准转速 */
 #define AMMO1UP_RPM           3874.6f   /* ammo1up    [3] 0x204 基准转速（发弹检测看这只轮子） */
-#define AMMO1LEFT_RPM         3874.6f   /* ammo1left  [4] 0x205 基准转速 */
-#define AMMO1RIGHT_RPM        3874.6f   /* ammo1right [5] 0x206 基准转速 */
+#define AMMO1LEFT_RPM         3674.6f   /* ammo1left  [4] 0x205 基准转速 */
+#define AMMO1RIGHT_RPM        3674.6f   /* ammo1right [5] 0x206 基准转速 */
 /* 安装方向：+1 同电机正向，-1 取反；目标转速 = SIGN * (基准 + 发数补偿) */
 #define AMMO2UP_SIGN          1.0f
 #define AMMO2LEFT_SIGN       (-1.0f)
