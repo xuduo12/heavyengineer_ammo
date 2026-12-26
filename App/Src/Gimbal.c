@@ -92,11 +92,11 @@ volatile uint8_t pitch_manual_en      = 0;
 volatile float pitch_manual_target    = 1.08f;
 volatile uint8_t aim_active           = 0;   /* 1=BACK 内自瞄接管，0=遥控器手动 */
 /* 手动 BACK 控制参数（在线可调） */
-volatile float man_pitch_kp   = 500.0f;
+volatile float man_pitch_kp   = 400.0f;
 volatile float man_pitch_kd   = 1.0f;
 volatile float man_pitch_torq = 0.0f;   /* 手动 pitch 前馈微调(Nm)，重力前馈表之外叠加 */
 volatile float man_yaw_kp     = 300.0f;
-volatile float man_yaw_kd     = 0.5f;
+volatile float man_yaw_kd     = 0.8f;
 volatile float man_pitch_target = 0.0f;   /* 手动当前目标（调试可读） */
 volatile float man_yaw_target   = 0.0f;
 static uint32_t aim_last_true_ms      = 0;   /* 最近一次识别到装甲板的时刻(ms) */
