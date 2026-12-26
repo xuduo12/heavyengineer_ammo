@@ -44,6 +44,9 @@ extern volatile uint8_t pitch_grav_cal_state, pitch_grav_cal_step; /* 状态(0�
 extern volatile uint8_t pitch_manual_en;                 /* 1=手动测试覆盖 pitch 目标（测完归 0） */
 extern volatile float pitch_manual_target;
 extern volatile uint8_t aim_active;                      /* 1=BACK 当前处于自瞄接管，0=摇杆手动 */
+extern volatile float man_pitch_kp, man_pitch_kd, man_pitch_torq;  /* BACK 手动 pitch 环参数 */
+extern volatile float man_yaw_kp, man_yaw_kd;                      /* BACK 手动 yaw 环参数 */
+extern volatile float man_pitch_target, man_yaw_target;            /* BACK 手动当前目标角(rad) */
 #endif
 
 /* 假目标开关：1=强制用 aim_test_*（甩开上位机测位置环，调完改回 0） */
