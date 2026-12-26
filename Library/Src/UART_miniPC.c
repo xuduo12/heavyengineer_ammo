@@ -4,7 +4,7 @@
   *
   * 分层：
   *   ISR（USART1_IRQHandler）：只切 DMA 缓冲、记录本次有效字节数、置就绪标志；
-  *   任务（miniPC_PollTask）  ：按"有效长度"扫帧解析 + 按 10ms 周期回发状态帧。
+  *   任务（miniPC_PollTask）  ：按"有效长度"扫帧解析 + 按 5ms 周期回发状态帧（200Hz）。
   */
 #include "UART_miniPC.h"
 #include <string.h>
@@ -139,7 +139,7 @@ void uart_miniPC_send_state(void)
     (void)HAL_UART_Transmit_DMA(&huart1, frame, UART_MINIPC_FRAME_LEN);
 }
 
-/** @brief 任务周期调用：消费就绪缓冲 + 按 10ms 周期回发状态帧 */
+/** @brief 任务周期调用：消费就绪缓冲 + 按 5ms 周期回发状态帧（200Hz） */
 void miniPC_PollTask(void)
 {
     for (int n = 0; n < 2; n++)
@@ -152,7 +152,7 @@ void miniPC_PollTask(void)
     }
 
     uint32_t now = HAL_GetTick();
-    if ((uint32_t)(now - miniPC_tx_ms) >= UART_MINIPC_STATE_PERIOD_MS)
+    if ((uint32_t)(now - miniPC_tx_ms) >= (UART_MINIPC_STATE_PERIOD_MS - 1u))  /* 容忍 1ms 节拍抖动 */
     {
         miniPC_tx_ms = now;
         uart_miniPC_send_state();
