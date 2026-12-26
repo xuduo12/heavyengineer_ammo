@@ -67,9 +67,9 @@
 #define USE_ADRC              0          /* 摩擦轮速度环算法：1 = 用 ADRC（改这里需把上面 USE_PID 设 0） */
 
 /* ---- 拨盘速度环 PID 与卡弹判定参数 ---- */
-/* 拨盘速度环增量 PID 默认值（初始保守值，避免输出打满振荡；trig_kp/ki/kd 在线可调） */
-#define TRIGGER_PID_KP        0.8f       /* 拨盘速度环 Kp */
-#define TRIGGER_PID_KI        0.3f       /* 拨盘速度环 Ki */
+/* 拨盘速度环增量 PID 默认值（滤波反馈 + 状态切换清 PID，初始值待实测整定；trig_kp/ki/kd 在线可调） */
+#define TRIGGER_PID_KP        0.20f      /* 拨盘速度环 Kp */
+#define TRIGGER_PID_KI        0.05f      /* 拨盘速度环 Ki */
 #define TRIGGER_PID_KD        0.0f       /* 拨盘速度环 Kd */
 #define TRIGGER_PID_MAX_OUT   15000.0f   /* 拨盘输出电流限幅 */
 #define TRIGGER_PID_MAX_IOUT  12000.0f   /* 拨盘积分限幅（0 = 不限幅） */
@@ -398,7 +398,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
         return;
     }
 
-    const float rpm = (float)data_motor.Trigger_motor_measure.speed_rpm;
+    const float rpm = data_motor.Trigger_motor_measure.speed_lp;  /* 用滤波后转速作反馈，与摩擦轮一致 */
     trigger_pid.Kp = trig_kp;   /* 每拍同步在线参数 */
     trigger_pid.Ki = trig_ki;
     trigger_pid.Kd = trig_kd;
@@ -432,6 +432,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
                     {
                         trigger_ticks   = 0;
                         trigger_stall_n = 0;
+                        PID_clear(&trigger_pid);          /* 清增量和，防反向积分带入退弹 */
                         trigger_state   = TRIGGER_BACK;   /* 确认卡弹 -> 进退弹 */
                     }
                 }
@@ -461,6 +462,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
                 }
                 else
                 {
+                    PID_clear(&trigger_pid);          /* 清增量和，防退弹反向积分带入拨弹 */
                     trigger_state = TRIGGER_SHOOT;
                 }
             }
