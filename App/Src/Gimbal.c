@@ -62,6 +62,7 @@ extern data_rc_t    data_rc;
 
 gimbal_mode_e gimbal_mode = GIMBAL_MODE_ZERO;
 volatile uint32_t gimbal_tick_cnt = 0;   /* 控制拍计数（每 5ms +1，用于核对 200Hz） */
+volatile uint32_t gimbal_fb_cnt[3] = {0, 0, 0};  /* 0x1/0x2/0x3 达妙反馈帧计数（CAN 中断累加） */
 
 #if GIMBAL_USE_AIM
 float aim_yaw, aim_pitch;
@@ -424,6 +425,16 @@ void Gimbal_Task(void const * argument)
     DM_motor_enable(&hcan2, 0x1); osDelay(1);
     DM_motor_enable(&hcan2, 0x2); osDelay(1);
     DM_motor_enable(&hcan2, 0x3); osDelay(1);
+
+    /* 等待三路达妙反馈到位再进入控制：反馈未到前 pos=0，若拿它当基准会被
+     * 软限位钳到 PITCH_POS_MIN(最高点)，导致上电瞬间云台猛抬到顶。 */
+    while (gimbal_fb_cnt[0] == 0 || gimbal_fb_cnt[1] == 0 || gimbal_fb_cnt[2] == 0)
+    {
+        MitCtrl(0x1, 0.0f, 0.0f, 0.0f, 0.0f);
+        MitCtrl(0x2, 0.0f, 0.0f, 0.0f, 0.0f);
+        MitCtrl(0x3, 0.0f, 0.0f, 0.0f, 0.0f);
+        osDelay(5);
+    }
     TickType_t xLastWakeTime = xTaskGetTickCount();
 
     while (1)
