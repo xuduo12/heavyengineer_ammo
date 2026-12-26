@@ -179,33 +179,58 @@ static float Gimbal_YawTarget(void)
     return target;
 }
 
-/** @brief 模式切换沿：进 BACK 记录平滑起点；任何切换将 yaw 目标归 0 */
+/** @brief 手动控制基准复位：以当前编码器角为零点、摇杆积分为 0（切换无跳变） */
+static void Gimbal_ManualEnter(void)
+{
+    back_pos0 = data_motor.Pit_motor_measure[0].pos;
+    SetPitchStickDeg(0.0f);
+    yaw_pos0   = data_motor.Pit_motor_measure[2].pos;
+    yaw_inited = 1;
+    GIMBAL_RC.angle_yaw = 0.0f;
+    SetYawStickDeg(0.0f);
+}
+
+/** @brief 模式切换沿：进 BACK 先按手动就绪（等视觉标志再切自瞄）；其他切换将 yaw 目标归 0 */
 static void Gimbal_OnModeChanged(gimbal_mode_e prev_mode)
 {
 #if GIMBAL_USE_AIM
-    if (gimbal_mode == GIMBAL_MODE_BACK && prev_mode != GIMBAL_MODE_BACK)
-    {
-        aim_start_yaw   = fade_from_yaw   = data_motor.Pit_motor_measure[2].pos;
-        aim_start_pitch = fade_from_pitch = data_motor.Pit_motor_measure[0].pos;
-        fade_t0_ms      = HAL_GetTick();
-        aim_acc_yaw     = 0.0f;
-        aim_acc_pitch   = 0.0f;
-    }
-#else
-    if (gimbal_mode == GIMBAL_MODE_BACK && prev_mode != GIMBAL_MODE_BACK)
-    {
-        back_pos0 = data_motor.Pit_motor_measure[0].pos;
-        SetPitchStickDeg(0.0f);
-    }
+    aim_active       = 0;
+    aim_last_true_ms = 0;
 #endif
+    if (gimbal_mode == GIMBAL_MODE_BACK && prev_mode != GIMBAL_MODE_BACK)
+    {
+        Gimbal_ManualEnter();   /* BACK 默认手动基准，识别到装甲板后再平滑切入自瞄 */
+        return;
+    }
 
     yaw_pos0 = 0.0f;
-    yaw_inited = 1;     /* 不再由当前位置重设零点 */
+    yaw_inited = 1;
     GIMBAL_RC.angle_yaw = 0.0f;
     SetYawStickDeg(0.0f);
 }
 
 #if GIMBAL_USE_AIM
+/** @brief 是否请求自瞄：链路在线且识别到装甲板（或重力标定进行中需接管） */
+static uint8_t Gimbal_AimRequested(void)
+{
+    if (pitch_grav_cal_state == 1 || pitch_grav_cal_cmd == 1)
+        return 1;
+    return (miniPC_target_online(HAL_GetTick()) &&
+            (data_miniPC_aim.flags & UART_MINIPC_FLAG_TARGET_FOUND)) ? 1u : 0u;
+}
+
+/** @brief 切入自瞄：以当前编码器角作为平滑起点并清积分 */
+static void Gimbal_AimEnter(void)
+{
+    aim_start_yaw   = fade_from_yaw   = data_motor.Pit_motor_measure[2].pos;
+    aim_start_pitch = fade_from_pitch = data_motor.Pit_motor_measure[0].pos;
+    fade_t0_ms      = HAL_GetTick();
+    aim_acc_yaw     = 0.0f;
+    aim_acc_pitch   = 0.0f;
+    aim_pitch_int_out = 0.0f;
+    aim_active      = 1;
+}
+
 /** @brief 自瞄目标更新：绝对角直取 / 离线跟随编码器 + 切入平滑 + 软限位 */
 static void Gimbal_AimUpdate(void)
 {
@@ -420,8 +445,8 @@ void Gimbal_Task(void const * argument)
         Gimbal_ReportAimState();
 
 #if GIMBAL_USE_AIM
-        if (gimbal_mode != GIMBAL_MODE_BACK)
-            aim_pitch_int_out = 0.0f;   /* 非自瞄态清零积分前馈 */
+        if (gimbal_mode != GIMBAL_MODE_BACK || !aim_active)
+            aim_pitch_int_out = 0.0f;   /* 非自瞄接管时清零积分前馈 */
 #endif
 
         /* 状态机：0x1 / 0x2 / 0x3 目标位置(rad)、kp、kd、torq 均与实测一致 */
@@ -455,23 +480,43 @@ void Gimbal_Task(void const * argument)
                 }
                 break;
 
-            /* 后向：自瞄（默认）或摇杆 pitch；拨杆 2 走 BACK2FRONT，0 回 ZERO */
+            /* 后向：识别到装甲板 -> 自瞄接管；否则用遥控器摇杆手动控制。
+             * 拨杆 2 走 BACK2FRONT，0 回 ZERO。 */
             case GIMBAL_MODE_BACK:
                 Gimbal_EnableMotors();
 #if GIMBAL_USE_AIM
-                Gimbal_AimUpdate();
-                float p_torq;
-                if (!PitchGravCalStep(data_motor.Pit_motor_measure[0].pos,
-                                      data_motor.Pit_motor_measure[0].vel,
-                                      data_motor.Pit_motor_measure[0].tor, &p_torq))
                 {
-                    p_torq = PitchGravLut(aim_pitch)
-                           + PitchIntTorqUpdate(aim_pitch - data_motor.Pit_motor_measure[0].pos);
+                    uint32_t now = HAL_GetTick();
+                    if (Gimbal_AimRequested())
+                    {
+                        aim_last_true_ms = now;
+                        if (!aim_active) Gimbal_AimEnter();
+                    }
+                    else if (aim_active &&
+                             (uint32_t)(now - aim_last_true_ms) > AIM_RELEASE_HOLD_MS)
+                    {
+                        aim_active        = 0;
+                        aim_pitch_int_out = 0.0f;
+                        Gimbal_ManualEnter();   /* 目标丢失退出自瞄：手动基准接当前角 */
+                    }
                 }
-                MitCtrl(0x1, aim_pitch, aim_pitch_kp, aim_pitch_kd, p_torq);
-                MitCtrl(0x2, PITCH_BACK_POS,    500.0f, 5.0f, 3.8f);
-                MitCtrl(0x3, aim_yaw,           aim_yaw_kp, aim_yaw_kd, 0.0f);
-#else
+                if (aim_active)
+                {
+                    Gimbal_AimUpdate();
+                    float p_torq;
+                    if (!PitchGravCalStep(data_motor.Pit_motor_measure[0].pos,
+                                          data_motor.Pit_motor_measure[0].vel,
+                                          data_motor.Pit_motor_measure[0].tor, &p_torq))
+                    {
+                        p_torq = PitchGravLut(aim_pitch)
+                               + PitchIntTorqUpdate(aim_pitch - data_motor.Pit_motor_measure[0].pos);
+                    }
+                    MitCtrl(0x1, aim_pitch, aim_pitch_kp, aim_pitch_kd, p_torq);
+                    MitCtrl(0x2, PITCH_BACK_POS,    500.0f, 5.0f, 3.8f);
+                    MitCtrl(0x3, aim_yaw,           aim_yaw_kp, aim_yaw_kd, 0.0f);
+                }
+                else
+#endif
                 {
                     float off_deg = PitchStickDeg();
                     float lo_deg  = (PITCH_POS_MIN - back_pos0) * RAD2DEG;
@@ -479,11 +524,9 @@ void Gimbal_Task(void const * argument)
                     off_deg = CLAMP(off_deg, lo_deg, hi_deg);
                     SetPitchStickDeg(off_deg);   /* 钳回积分量，防止无限累积 */
                     MitCtrl(0x1, back_pos0 + off_deg * DEG2RAD, 500.0f, 1.0f, 1.0f);
+                    MitCtrl(0x2, PITCH_BACK_POS,     500.0f, 5.0f, 4.5f);
+                    MitCtrl(0x3, Gimbal_YawTarget(), 300.0f, 0.5f, 0.0f);
                 }
-                MitCtrl(0x2, PITCH_BACK_POS,     500.0f, 5.0f, 4.5f);
-                MitCtrl(0x3, Gimbal_YawTarget(), 300.0f, 0.5f, 0.0f);
-#endif
-                /* 吊射暂未启用 */
                 if (status != last_status)
                 {
                     if (status == 2)      gimbal_mode = GIMBAL_MODE_BACK2FRONT;
