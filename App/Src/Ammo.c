@@ -83,7 +83,7 @@
 #define TRIGGER_STALL_RPM     (-30)                   /* 转速高于 -30 rpm 视为转不动 */
 #define TRIGGER_STALL_TICKS   (100 / AMMO_PERIOD_MS)  /* 连续 100ms 满足才确认卡弹 */
 #define TRIGGER_STALL_MAX     3                       /* 连续卡弹退弹 3 次后停车保护 */
-#define TRIGGER_SHOT_HOLD_MS  1000                    /* 每打出一发（掉速检测计数+1）后拨盘停转的间隔(ms)，0=不暂停 */
+#define TRIGGER_SHOT_HOLD_MS  500                    /* 每打出一发（掉速检测计数+1）后拨盘停转的间隔(ms)，0=不暂停 */
 
 /* 摩擦轮数组：由顶部速度/方向宏填进来，顺序严格对应下标 [0]~[5]（不要调换顺序） */
 static const float ammo_set_base[AMMO_MOTOR_NUM] = {
