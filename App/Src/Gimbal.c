@@ -4,7 +4,8 @@
   *
   * 电机映射：0x1 = Pit[0] 俯仰主驱动(pitch)，0x2 = Pit[1] 俯仰从驱动(档位角，位置记为 pos1)，
   *           0x3 = Pit[2] 偏航(yaw)。
-  * 模式来源：GIMBAL_RC.status_gimbal（0=停 1=BACK 2=FRONT），4 ms 一拍，MIT 发送后固定 osDelay(1)。
+  * 模式来源：GIMBAL_RC.status_gimbal（0=停 1=BACK 2=FRONT）。
+  * 控制周期：vTaskDelayUntil 固定 5 ms（200 Hz），每拍三路 MIT 帧连续发送。
   */
 #include "Gimbal.h"
 #include "cmsis_os.h"
@@ -36,8 +37,8 @@
 #define B2F_DONE_POS      0.01f         /* BACK2FRONT: pos1 < 0.01 即到达 FRONT */
 
 /* 节拍、前馈与方向参数 */
-#define GIMBAL_TICK_DIV   4           /* 1 ms 基准 4 分频 -> 4 ms 一拍 */
-#define AIM_PERIOD_S      (GIMBAL_TICK_DIV * 0.001f)
+#define GIMBAL_PERIOD_MS  5           /* 控制周期 5 ms -> 200 Hz（与 DM MIT 一发一收匹配） */
+#define AIM_PERIOD_S      (GIMBAL_PERIOD_MS * 0.001f)
 #define MIT_TORQ_SAFE_MAX 9.8f        /* DM 力矩编码 ±10 Nm，限幅留余量防 uint 溢出 */
 
 #define AIM_PITCH_GRAV    (-7.5f)     /* 固定重力前馈(Nm)，标定表关闭或标定期间使用 */
@@ -101,12 +102,11 @@ static float   gimbal_pitch_deg = 0.0f;
 #endif
 static float   back_pos0        = 0.0f;  /* BACK 手动模式的 pitch 基准(rad) */
 
-/** @brief MIT 位置控制并延时 1ms（vel 前馈 0；torq 限幅 ±9.8 Nm 防编码溢出） */
+/** @brief 发一帧 MIT 位置控制（vel 前馈 0；torq 限幅 ±9.8 Nm 防编码溢出；不阻塞） */
 static void MitCtrl(uint16_t id, float pos, float kp, float kd, float torq)
 {
     DM_motor_MIT_ctrl(&hcan2, id, pos, 0.0f, kp, kd,
                       CLAMP(torq, -MIT_TORQ_SAFE_MAX, MIT_TORQ_SAFE_MAX));
-    osDelay(1);
 }
 
 static void Gimbal_EnableMotors(void)
@@ -421,17 +421,10 @@ void Gimbal_Task(void const * argument)
     DM_motor_enable(&hcan2, 0x1); osDelay(1);
     DM_motor_enable(&hcan2, 0x2); osDelay(1);
     DM_motor_enable(&hcan2, 0x3); osDelay(1);
-    uint8_t tick_div = 0;
+    TickType_t xLastWakeTime = xTaskGetTickCount();
 
     while (1)
     {
-        if (++tick_div < GIMBAL_TICK_DIV)
-        {
-            osDelay(1);
-            continue;
-        }
-        tick_div = 0;
-
         uint8_t status = GIMBAL_RC.status_gimbal;         /* 0=停 1=BACK 2=FRONT */
         float   pos1   = data_motor.Pit_motor_measure[1].pos;
 
@@ -576,6 +569,6 @@ void Gimbal_Task(void const * argument)
         if (status != last_status)
             last_status = status;
 
-        osDelay(1);   /* 与分频配合形成 4ms 周期 */
+        vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(GIMBAL_PERIOD_MS));  /* 严格 5ms/200Hz */
     }
 }
