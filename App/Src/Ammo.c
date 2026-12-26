@@ -101,13 +101,14 @@
 #define TRIGGER_PID_MAX_IOUT  12000.0f   /* 拨盘积分限幅（0 = 不限幅） */
 
 /* 卡弹判断：起转后先等 TRIGGER_WAIT_TICKS 拍不判卡弹；之后若转速高于 STALL_RPM
- * （注意拨弹方向是负转速，接近 0 说明没转起来），连续 STALL_TICKS 拍则判一次卡弹并退弹。
- * 所有 XXX_TICKS 都是"拍数" = 毫秒数 / AMMO_PERIOD_MS(2ms)。 */
-#define TRIGGER_WAIT_TICKS    (500 / AMMO_PERIOD_MS)  /* 起转 500ms 后再开始判卡弹（250 拍） */
-#define TRIGGER_BACK_TICKS    (500 / AMMO_PERIOD_MS)  /* 每次退弹持续 500ms（250 拍） */
-#define TRIGGER_STALL_RPM     (-30)                   /* 拨弹转速高于 -30 rpm 视为转不动 */
-#define TRIGGER_STALL_TICKS   (100 / AMMO_PERIOD_MS)   /* 连续 100ms 满足才确认卡弹（50 拍） */
+ * （拨弹方向为负转速，接近 0 说明没转起来），连续 STALL_TICKS 拍即判卡弹并退弹。
+ * 所有 XXX_TICKS 单位为拍（1 拍 = AMMO_PERIOD_MS = 2ms）。 */
+#define TRIGGER_WAIT_TICKS    (500 / AMMO_PERIOD_MS)  /* 起转 500ms 后再判卡弹 */
+#define TRIGGER_BACK_TICKS    (500 / AMMO_PERIOD_MS)  /* 每次退弹持续 500ms */
+#define TRIGGER_STALL_RPM     (-30)                   /* 转速高于 -30 rpm 视为转不动 */
+#define TRIGGER_STALL_TICKS   (100 / AMMO_PERIOD_MS)  /* 连续 100ms 满足才确认卡弹 */
 #define TRIGGER_STALL_MAX     3                       /* 连续卡弹退弹 3 次后停车保护 */
+#define TRIGGER_SHOT_HOLD_MS  1000                    /* 每打出一发（掉速检测计数+1）后拨盘停转的间隔(ms)，0=不暂停 */
 
 /* 摩擦轮数组：由顶部速度/方向宏填进来，顺序严格对应下标 [0]~[5]（不要调换顺序） */
 static const float ammo_set_base[AMMO_MOTOR_NUM] = {
@@ -208,9 +209,11 @@ typedef enum
 static pid_type_def    trigger_pid;                                            /* 拨盘速度环 PID */
 static const fp32      trigger_pid_param[3] = {TRIGGER_PID_KP, TRIGGER_PID_KI, TRIGGER_PID_KD};
 static trigger_state_e trigger_state     = TRIGGER_IDLE;
-static uint16_t        trigger_ticks     = 0;     /* 当前状态已经运行了多少拍 */
-static uint16_t        trigger_stall_n   = 0;     /* 连续满足"转不动"条件的拍数 */
-static uint16_t        trigger_stall_cnt = 0;     /* 已累计卡弹退弹次数（触发保护用） */
+static uint16_t        trigger_ticks     = 0;     /* 当前状态已运行拍数 */
+static uint16_t        trigger_stall_n   = 0;     /* 连续满足"转不动"的拍数 */
+static uint16_t        trigger_stall_cnt = 0;     /* 累计卡弹退弹次数 */
+static uint16_t        trigger_shot_seen = 0;     /* 已响应的发弹计数（掉速检测 ammo_drop_count） */
+static TickType_t      trigger_hold_until = 0;    /* 打出一发后的拨盘暂停截止时刻 */
 
 /* ==========================================================================
  * 主任务（每 2ms 执行一次）
@@ -372,27 +375,49 @@ void Ammo_Task(void const * argument)
     }
 }
 
+/** @brief 拨盘停机复位并下发全零帧（reset_stall=1 时连卡弹计数一起清零） */
+static void Ammo_TriggerStop(uint8_t reset_stall)
+{
+    PID_clear(&trigger_pid);
+    trigger_state   = TRIGGER_IDLE;
+    trigger_ticks   = 0;
+    trigger_stall_n = 0;
+    if (reset_stall) trigger_stall_cnt = 0;
+    DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, 0, 0);
+}
+
 /* ==========================================================================
- * 拨盘状态机：IDLE -> SHOOT 正常拨弹；转速拉不起来判卡弹 -> BACK 退弹；
- * 退弹结束回 SHOOT，若连续卡弹满 TRIGGER_STALL_MAX 次则回 IDLE 等待（注意：
- * ammo_status 仍 == 1 时 IDLE 下一拍又会立刻进入 SHOOT，见下方 IDLE 分支）。
- * 反馈用未滤波的 speed_rpm（与滤波逻辑解耦），控制走 CAN2 0x1FF 第 3 槽。
+ * 拨盘状态机：IDLE -> SHOOT 正常拨弹；转不动判卡弹 -> BACK 退弹；
+ * 退弹结束回 SHOOT，连续卡弹满 TRIGGER_STALL_MAX 次回 IDLE 保护
+ * （ammo_status 仍为 1 时 IDLE 下一拍又会进 SHOOT，见 IDLE 分支）。
+ * 掉速检测到发弹计数 +1 后，拨盘暂停 TRIGGER_SHOT_HOLD_MS 再继续。
+ * 反馈用未滤波 speed_rpm，控制帧走 CAN2 0x1FF 第 3 槽。
  * ========================================================================== */
 static void Ammo_TriggerUpdate(uint8_t ammo_status)
 {
-    int16_t out = 0;
+    int16_t    out = 0;
+    TickType_t now = xTaskGetTickCount();
 
-    /* 以下两种情况拨盘都保持不转并复位状态：
+    /* 以下两种情况拨盘保持不转并复位：
      *   1) 非发射状态（ammo_status != 1）
-     *   2) 摩擦轮刚起转的前 TRIGGER_DELAY_START_MS 内（还没到 trigger_delay_until） */
-    if (ammo_status != 1 || (int32_t)(xTaskGetTickCount() - trigger_delay_until) < 0)
+     *   2) 摩擦轮起转后的 TRIGGER_DELAY_START_MS 延时内 */
+    if (ammo_status != 1 || (int32_t)(now - trigger_delay_until) < 0)
     {
-        PID_clear(&trigger_pid);
-        trigger_state     = TRIGGER_IDLE;
-        trigger_ticks     = 0;
-        trigger_stall_n   = 0;
-        trigger_stall_cnt = 0;
-        DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, 0, 0);
+        Ammo_TriggerStop(1);
+        trigger_shot_seen  = ammo_drop_count;
+        trigger_hold_until = 0;
+        return;
+    }
+
+    /* 掉速检测判定打出一发（ammo_drop_count +1）-> 暂停拨盘 TRIGGER_SHOT_HOLD_MS */
+    if (ammo_drop_count != trigger_shot_seen)
+    {
+        trigger_shot_seen  = ammo_drop_count;
+        trigger_hold_until = now + pdMS_TO_TICKS(TRIGGER_SHOT_HOLD_MS);
+    }
+    if ((int32_t)(now - trigger_hold_until) < 0)
+    {
+        Ammo_TriggerStop(1);
         return;
     }
 
