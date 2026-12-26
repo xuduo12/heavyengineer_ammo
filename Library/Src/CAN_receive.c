@@ -4,6 +4,7 @@
 #include "Ammo.h"
 #include "Link.h"
 extern data_motor_t data_motor;
+extern volatile uint32_t gimbal_fb_cnt[3];   /* Gimbal.c 的达妙反馈计数（上电等待反馈用） */
 extern data_g2c_gimbal_t data_g2c_gimbal;
 extern data_g2c_chassis_t data_g2c_chassis;
 extern data_c2g_gimbal_t data_c2g_gimbal;
@@ -40,9 +41,9 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
         {
             /* 拨盘电机: 反馈 0x207, 控制帧走 CAN2 的 0x1FF 第 3 槽 */
             case 0x207: DJ_motor_fbdata(&data_motor.Trigger_motor_measure, rx_data); break;
-            case 0x11: DM_motor_fbdata(&data_motor.Pit_motor_measure[0], rx_data); break;
-            case 0x12: DM_motor_fbdata(&data_motor.Pit_motor_measure[1], rx_data); break;
-            case 0x13: DM_motor_fbdata(&data_motor.Pit_motor_measure[2], rx_data); break;
+            case 0x11: DM_motor_fbdata(&data_motor.Pit_motor_measure[0], rx_data); gimbal_fb_cnt[0]++; break;
+            case 0x12: DM_motor_fbdata(&data_motor.Pit_motor_measure[1], rx_data); gimbal_fb_cnt[1]++; break;
+            case 0x13: DM_motor_fbdata(&data_motor.Pit_motor_measure[2], rx_data); gimbal_fb_cnt[2]++; break;
             default: break;
         }
     }
