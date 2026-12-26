@@ -578,7 +578,8 @@ void Gimbal_Task(void const * argument)
                     MitCtrl(0x2, tgt1, 300.0f, 5.0f, -1.8f);
                 }
                 MitCtrl(0x3, Gimbal_YawTarget(), 200.0f, 0.5f, 0.0f);
-                if (pos1 < B2F_DONE_POS)
+                if (pos1 < B2F_DONE_POS ||
+                    fabsf(data_motor.Pit_motor_measure[0].pos - PITCH_FRONT_POS) < 0.02f)
                 {
                     gimbal_mode = GIMBAL_MODE_FRONT;
                 }
