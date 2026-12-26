@@ -41,6 +41,7 @@ extern volatile uint8_t pitch_grav_cal_cmd;              /* 写 1 启动标定�
 extern volatile uint8_t pitch_grav_cal_state, pitch_grav_cal_step; /* 状态(0闲/1中/2成/3止)与步号 */
 extern volatile uint8_t pitch_manual_en;                 /* 1=手动测试覆盖 pitch 目标（测完归 0） */
 extern volatile float pitch_manual_target;
+extern volatile uint8_t aim_active;                      /* 1=BACK 当前处于自瞄接管，0=摇杆手动 */
 #endif
 
 /* 假目标开关：1=强制用 aim_test_*（甩开上位机测位置环，调完改回 0） */

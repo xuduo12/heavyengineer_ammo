@@ -12,6 +12,7 @@
   *     pitch int16 (7..8)    绝对目标角 pitch（弧度），编码器坐标（见 Gimbal.c AIM_PITCH_SIGN）
   *     fire  uint8 (9)       1=请求单发
   *     flags uint8 (10)      bit0=request_arm  bit1=host_ready  bit2=debug
+  *                           bit3=target_detected：1=视觉识别到装甲板（允许自瞄接管 BACK）
   *     保留  (11..12)
   *
   *   上行 CMD=0x81 状态帧（10ms 周期回发，100Hz）：
@@ -71,9 +72,10 @@
 #define UART_MINIPC_PITCH_MAX        2.0f
 
 /* host flags 位定义 */
-#define UART_MINIPC_FLAG_REQUEST_ARM 0x01
-#define UART_MINIPC_FLAG_HOST_READY  0x02
-#define UART_MINIPC_FLAG_DEBUG       0x04
+#define UART_MINIPC_FLAG_REQUEST_ARM   0x01
+#define UART_MINIPC_FLAG_HOST_READY    0x02
+#define UART_MINIPC_FLAG_DEBUG         0x04
+#define UART_MINIPC_FLAG_TARGET_FOUND  0x08  /* bit3: 1=识别到装甲板 -> BACK 进入自瞄；0=用遥控器手动 */
 
 /* 状态帧 status 位定义 */
 #define UART_MINIPC_ST_READY         0x01
