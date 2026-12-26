@@ -68,8 +68,8 @@
 
 /* ---- 拨盘速度环 PID 与卡弹判定参数 ---- */
 /* 拨盘速度环增量 PID 默认值（滤波反馈 + 状态切换清 PID，初始值待实测整定；trig_kp/ki/kd 在线可调） */
-#define TRIGGER_PID_KP        0.20f      /* 拨盘速度环 Kp */
-#define TRIGGER_PID_KI        0.05f      /* 拨盘速度环 Ki */
+#define TRIGGER_PID_KP        0.02f      /* 拨盘速度环 Kp（实测不振荡区间，增量式对 2ms 迅速反馈很敏感） */
+#define TRIGGER_PID_KI        0.01f      /* 拨盘速度环 Ki */
 #define TRIGGER_PID_KD        0.0f       /* 拨盘速度环 Kd */
 #define TRIGGER_PID_MAX_OUT   15000.0f   /* 拨盘输出电流限幅 */
 #define TRIGGER_PID_MAX_IOUT  12000.0f   /* 拨盘积分限幅（0 = 不限幅） */
