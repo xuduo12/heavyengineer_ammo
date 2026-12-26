@@ -22,6 +22,7 @@ typedef enum
 } gimbal_mode_e;
 
 extern gimbal_mode_e gimbal_mode;   /* 当前模式，由 Gimbal_Task 维护 */
+extern volatile uint32_t gimbal_tick_cnt;   /* 控制拍计数（5ms/拍，200Hz核对用） */
 
 /* 自瞄开关：0=遥控器摇杆，1=USART1 绝对目标角（同时控制 Data.c 的自瞄串口收发） */
 #define GIMBAL_USE_AIM  1
