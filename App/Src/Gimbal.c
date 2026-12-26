@@ -91,6 +91,14 @@ volatile uint8_t pitch_grav_cal_step  = 0;
 volatile uint8_t pitch_manual_en      = 0;
 volatile float pitch_manual_target    = 1.08f;
 volatile uint8_t aim_active           = 0;   /* 1=BACK 内自瞄接管，0=遥控器手动 */
+/* 手动 BACK 控制参数（在线可调） */
+volatile float man_pitch_kp   = 500.0f;
+volatile float man_pitch_kd   = 1.0f;
+volatile float man_pitch_torq = 1.0f;
+volatile float man_yaw_kp     = 300.0f;
+volatile float man_yaw_kd     = 0.5f;
+volatile float man_pitch_target = 0.0f;   /* 手动当前目标（调试可读） */
+volatile float man_yaw_target   = 0.0f;
 static uint32_t aim_last_true_ms      = 0;   /* 最近一次识别到装甲板的时刻(ms) */
 #endif
 
@@ -531,9 +539,11 @@ void Gimbal_Task(void const * argument)
                     float hi_deg  = (PITCH_POS_MAX - back_pos0) * RAD2DEG;
                     off_deg = CLAMP(off_deg, lo_deg, hi_deg);
                     SetPitchStickDeg(off_deg);   /* 钳回积分量，防止无限累积 */
-                    MitCtrl(0x1, back_pos0 + off_deg * DEG2RAD, 500.0f, 1.0f, 1.0f);
-                    MitCtrl(0x2, PITCH_BACK_POS,     500.0f, 5.0f, 4.5f);
-                    MitCtrl(0x3, Gimbal_YawTarget(), 300.0f, 0.5f, 0.0f);
+                    man_pitch_target = back_pos0 + off_deg * DEG2RAD;
+                    man_yaw_target   = Gimbal_YawTarget();
+                    MitCtrl(0x1, man_pitch_target, man_pitch_kp, man_pitch_kd, man_pitch_torq);
+                    MitCtrl(0x2, PITCH_BACK_POS,   500.0f, 5.0f, 4.5f);
+                    MitCtrl(0x3, man_yaw_target,   man_yaw_kp,   man_yaw_kd,   0.0f);
                 }
                 if (status != last_status)
                 {
