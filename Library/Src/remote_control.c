@@ -1,5 +1,4 @@
 #include "remote_control.h"
-#include "Data.h"
 
 
 RC_ctrl_t rc_ctrl = {0};

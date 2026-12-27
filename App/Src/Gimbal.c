@@ -11,7 +11,6 @@
 #include "struct_typedef.h"
 #include "motor.h"
 #include "UART_miniPC.h"
-#include "VT13_rc_ctrl.h"
 #include "CAN_receive.h"
 #include "remote_control.h"
 
@@ -28,7 +27,6 @@
 #define PITCH_BACK_POS     1.25f        /* 0x2 后向档位固定目标 */
 #define PITCH_F2B01_POS    1.15988f     /* FRONT2BACK 的 0x1 目标 */
 #define B2F_RATE           0.5f         /* BACK2FRONT 过渡目标角斜坡速度(rad/s) */
-#define PITCH_DIAOSHE_POS  0.27829f     /* 吊射 0x1 目标（暂未启用） */
 
 /* 过渡态到位判定门限（看 0x2 电机位置） */
 #define F2B_DONE_POS      1.1f          /* FRONT2BACK: pos1 > 1.1 即到达 BACK */
@@ -58,7 +56,6 @@ extern data_motor_t data_motor;
 extern data_rc_t    data_rc;
 
 gimbal_mode_e gimbal_mode = GIMBAL_MODE_ZERO;
-volatile uint32_t gimbal_tick_cnt = 0;   /* 控制拍计数（每 5ms +1，用于核对 200Hz） */
 volatile uint32_t gimbal_fb_cnt[3] = {0, 0, 0};  /* 0x1/0x2/0x3 达妙反馈帧计数（CAN 中断累加） */
 
 #if GIMBAL_USE_AIM
@@ -100,9 +97,6 @@ volatile float man_pitch_target = 0.0f;   /* 手动当前目标（调试可读�
 volatile float man_yaw_target   = 0.0f;
 static uint32_t aim_last_true_ms      = 0;   /* 最近一次识别到装甲板的时刻(ms) */
 #endif
-
-float aim_test_yaw   = 0.40f;
-float aim_test_pitch = 1.30f;
 
 static float   yaw_pos0   = 0.0f;    /* yaw 零点电机位置(rad) */
 static uint8_t yaw_inited = 0;
@@ -279,10 +273,6 @@ static void Gimbal_AimUpdate(void)
         aim_pitch = fade_from_pitch * (1.0f - w) + aim_pitch * w;
     }
 
-#if GIMBAL_TEST_TARGET
-    aim_yaw   = aim_test_yaw;
-    aim_pitch = aim_test_pitch;
-#endif
     aim_yaw   = CLAMP(aim_yaw,   YAW_POS_MIN,   YAW_POS_MAX);
     aim_pitch = CLAMP(aim_pitch, PITCH_POS_MIN, PITCH_POS_MAX);
     aim_acc_yaw   = aim_yaw   - aim_start_yaw;
@@ -461,7 +451,6 @@ void Gimbal_Task(void const * argument)
 
     while (1)
     {
-        gimbal_tick_cnt++;
         uint8_t status = GIMBAL_RC.status_gimbal;         /* 0=停 1=BACK 2=FRONT */
         float   pos1   = data_motor.Pit_motor_measure[1].pos;
 

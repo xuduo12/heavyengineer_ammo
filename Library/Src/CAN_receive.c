@@ -1,14 +1,8 @@
 #include "CAN_receive.h"
 #include "motor.h"
-#include "dm_imu.h"
-#include "Ammo.h"
 #include "Link.h"
 extern data_motor_t data_motor;
 extern volatile uint32_t gimbal_fb_cnt[3];   /* Gimbal.c 的达妙反馈计数（上电等待反馈用） */
-extern data_g2c_gimbal_t data_g2c_gimbal;
-extern data_g2c_chassis_t data_g2c_chassis;
-extern data_c2g_gimbal_t data_c2g_gimbal;
-extern data_c2g_chassis_t data_c2g_chassis;
 extern CAN_HandleTypeDef hcan1;
 extern CAN_HandleTypeDef hcan2;
 void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
@@ -19,8 +13,7 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK)
         return;
 
-    /* 板间通信(0x500~0x533): 交给 RobotC2C 分片重组?
-     * 中断里只复制入队, 不解码?不执行动作? */
+    /* 板间通信(0x500~0x533)：交给 Link 处理，中断里只把数据放进队列，不做复杂处理 */
     Link_RxIsr(hcan == &hcan1 ? 1U : 2U, (uint16_t)rx_header.StdId, rx_data, (size_t)rx_header.DLC, HAL_GetTick());
     if(hcan == &hcan1)
     {//回去的id按照实际修改

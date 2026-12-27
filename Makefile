@@ -40,7 +40,7 @@ BUILD_DIR = build
 #   Core/        CubeMX 生成的外设初始化与中断向量，尽量不改
 #   Link/        双板通信（唯一一份实现），其他文件只包含 Link.h
 #   App/         任务与业务逻辑
-#   Library/     可复用的设备驱动与算法；CAN_receive.c(电机接收)与 c2c.c(遗留结构体)也在这里
+#   Library/     可复用的设备驱动与算法；CAN_receive.c(电机接收)也在这里
 #   Drivers/     STM32 HAL 与 CMSIS，Vendor 代码
 #   Middlewares/ FreeRTOS，Vendor 代码
 C_SOURCES =  \
@@ -64,7 +64,6 @@ Link/Src/LinkProtocol.c \
 Link/Src/LinkGimbal.c \
 Link/Src/Link.c \
 Library/Src/BMI088.c \
-Library/Src/c2c.c \
 Library/Src/CAN_receive.c \
 Library/Src/crc_ref.c \
 Library/Src/fifo.c \
@@ -77,12 +76,10 @@ Library/Src/PID.c \
 Library/Src/referee.c \
 Library/Src/remote_control.c \
 Library/Src/UART_miniPC.c \
-Library/Src/adrc_intro.c \
 Library/Src/VQF_filter.c \
 Library/Src/alg_filter.c \
 Library/Src/dm_imu.c \
 App/Src/Ammo.c \
-App/Src/Chassis.c \
 App/Src/Data.c \
 App/Src/Gimbal.c \
 App/Src/INS.c \
