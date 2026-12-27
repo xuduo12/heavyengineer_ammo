@@ -501,6 +501,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
     const float rpm = trig_fdb_use_raw
                       ? (float)data_motor.Trigger_motor_measure.speed_rpm
                       : data_motor.Trigger_motor_measure.speed_lp;
+    const float rpm_stall = data_motor.Trigger_motor_measure.speed_lp;  /* 卡弹判据固定用滤波转速，不受控制反馈源影响 */
 
     switch (trigger_state)
     {
@@ -523,7 +524,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
             if (trig_stall_en &&
                 trigger_ticks > (uint32_t)(trig_wait_ms / AMMO_PERIOD_MS))
             {
-                if (rpm > trig_stall_rpm)
+                if (rpm_stall > trig_stall_rpm)
                 {
                     /* 目标 -1000 而实际高于 -40，说明没转起来，可能是卡弹 */
                     trigger_stall_n++;
