@@ -235,6 +235,20 @@ volatile float    trig_open_cur     = -3000.0f; /* mode 4 开环恒流值（电�
 volatile float    trig_ff_cur       = -3000.0f; /* mode 5 前馈电流（默认给维持拨弹方向的基本推力） */
 volatile float    trig_ff_kp        = 1.0f;     /* mode 5 比例反馈增益（电流/rpm） */
 
+/* ---- 位置环(mode=6) 参数：位置斜坡参考 + 位置PID（Kp 电流/圈、Ki 电流/(圈·s)、Kd 电流/rpm） ---- */
+volatile float    trig_pos_kp       = 6000.0f;  /* 位置比例增益（电流指令/圈误差） */
+volatile float    trig_pos_ki       = 20000.0f; /* 位置积分增益（电流/(圈误差·秒)），提供克服阻力的稳态推力 */
+volatile float    trig_pos_kd       = 2.0f;     /* 速度阻尼（电流/rpm 速度误差），防止脱开后冲飞 */
+volatile float    trig_pos_imax     = 8000.0f;  /* 位置积分项电流上限 */
+volatile float    trig_pos_cpr      = 8192.0f;  /* 编码器每圈格数（用于参考位置与位置误差换算） */
+volatile float    trig_pos_err_rev  = 0.0f;     /* 观察量：当前位置误差（圈） */
+static   float    trig_pos_total    = 0.0f;     /* 拨盘多圈累计位置（编码器格），2ms 连续累加 */
+static   uint16_t trig_pos_last_ecd = 0;
+static   uint8_t  trig_pos_init     = 0;
+static   float    trig_pos_ref      = 0.0f;     /* 位置参考（编码器格），按目标速度斜坡推进 */
+static   uint8_t  trig_pos_ref_valid = 0;
+static   float    trig_pos_iout     = 0.0f;     /* 位置环积分贡献的电流 */
+
 /* ==========================================================================
  * 主任务（每 2ms 执行一次）
  * ========================================================================== */
@@ -402,8 +416,10 @@ static void Ammo_TriggerResetCtrl(void)
 {
     PID_clear(&trigger_pid);
     ADRC_Reset(&trigger_adrc);
-    trig_pi_integ  = 0.0f;
-    trig_smc_integ = 0.0f;
+    trig_pi_integ    = 0.0f;
+    trig_smc_integ   = 0.0f;
+    trig_pos_iout    = 0.0f;
+    trig_pos_ref_valid = 0;   /* 下次进入位置环时把参考位置对齐到当前位置，避免跳变 */
 }
 
 /** @brief 复合滑模 PI+SMC（边界层 tanh）：非线性有界推力，误差再大也不无限加力；滑模项保证对周期扰动的鲁棒性 */
@@ -479,7 +495,37 @@ static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
     }
 
     int16_t out;
-    if (mode == 4u)
+    if (mode == 6u)
+    {
+        const float dt = (float)AMMO_PERIOD_MS * 0.001f;
+        float cpr = (trig_pos_cpr > 100.0f) ? trig_pos_cpr : 8192.0f;
+        if (!trig_pos_ref_valid)
+        {
+            trig_pos_ref = trig_pos_total;       /* 首次进入对齐当前位置 */
+            trig_pos_ref_valid = 1;
+        }
+        trig_pos_ref += target_rpm * (cpr / 60.0f) * dt;   /* 参考位置斜坡推进（counts/拍） */
+        float pe_rev = (trig_pos_ref - trig_pos_total) / cpr;
+        trig_pos_err_rev = pe_rev;
+
+        float integ_lim = (trig_pos_imax < trig_out_max_cmd) ? trig_pos_imax : trig_out_max_cmd;
+        float iout = trig_pos_iout + trig_pos_ki * pe_rev * dt;
+        if (iout > integ_lim) iout = integ_lim;
+        if (iout < -integ_lim) iout = -integ_lim;
+
+        float u = trig_pos_kp * pe_rev + iout + trig_pos_kd * (target_rpm - fdb_rpm);
+        /* 条件积分：饱和且同向时不累加积分 */
+        if ((u >= trig_out_max_cmd && pe_rev > 0.0f) || (u <= -trig_out_max_cmd && pe_rev < 0.0f))
+        {
+            iout = trig_pos_iout;
+            u = trig_pos_kp * pe_rev + iout + trig_pos_kd * (target_rpm - fdb_rpm);
+            if (u > trig_out_max_cmd) u = trig_out_max_cmd;
+            if (u < -trig_out_max_cmd) u = -trig_out_max_cmd;
+        }
+        trig_pos_iout = iout;
+        out = (int16_t)u;
+    }
+    else if (mode == 4u)
     {
         out = (int16_t)trig_open_cur;            /* 纯开环恒流诊断（target/fdb 不参与） */
     }
@@ -539,6 +585,24 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
 {
     int16_t    out = 0;
     TickType_t now = xTaskGetTickCount();
+
+    /* 多圈位置连续累加（任何状态下都更新，供位置环与位置观察使用；8192 格一圈，±4096 判跨圈） */
+    {
+        uint16_t ecd_now = data_motor.Trigger_motor_measure.ecd;
+        if (!trig_pos_init)
+        {
+            trig_pos_last_ecd = ecd_now;
+            trig_pos_init = 1;
+        }
+        else
+        {
+            int32_t d = (int32_t)ecd_now - (int32_t)trig_pos_last_ecd;
+            if (d > 4096)       d -= 8192;
+            else if (d < -4096) d += 8192;
+            trig_pos_total += (float)d;
+            trig_pos_last_ecd = ecd_now;
+        }
+    }
 
     /* 以下两种情况拨盘保持不转并复位：
      *   1) 非发射状态（ammo_status != 1）
