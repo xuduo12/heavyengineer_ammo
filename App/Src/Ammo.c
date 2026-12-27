@@ -251,7 +251,9 @@ volatile uint16_t trig_back_ms      = TRIGGER_BACK_TICKS * AMMO_PERIOD_MS;  /* �
 volatile float    trig_pi_kp        = 6.0f;      /* 位置式 PI 比例增益：1 rpm 误差给多少电流指令 */
 volatile float    trig_pi_ki        = 0.02f;     /* 位置式 PI 每拍积分增量系数（2ms 周期） */
 volatile float    trig_pi_imax      = 3000.0f;   /* 积分项贡献电流上限 */
-volatile float    trig_out_max_cmd  = 8000.0f;   /* 拨盘电流指令总上限（默认 8000，实测位置环在此限幅下最稳） */
+volatile float    trig_out_max_cmd  = 8000.0f;   /* 拨盘内部限幅参考（供 PID/ADRC 内部限幅使用） */
+volatile float    trig_out_lo       = -8000.0f;  /* 电流指令下限（默认 -8000 = 只允许拨弹方向的幅值范围）；单向推力时设 hi=0 */
+volatile float    trig_out_hi       = 8000.0f;   /* 电流指令上限：设 0 则只允许负向(拨弹方向)推力，超速只断力不反刹 */
 
 /* ---- 复合滑模(mode=3: PI + 边界层tanh滑模项) 参数，及通用电流抖动 dither（默认关闭） ---- */
 volatile float    trig_smc_kp       = 3.0f;     /* 比例项增益（电流/rpm） */
@@ -447,6 +449,14 @@ void Ammo_Task(void const * argument)
     }
 }
 
+/** @brief 输出上下限（默认 ±trig_out_max_cmd 的逻辑由 lo/hi 显式给出，支持单向推力设置） */
+static void Ammo_TriggerBounds(float *lo, float *hi)
+{
+    float l = trig_out_lo, h = trig_out_hi;
+    if (h < l) { float t = l; l = h; h = t; }   /* 防用户把上下限写反 */
+    *lo = l; *hi = h;
+}
+
 /** @brief 拨盘速度环控制器一起清零（切状态/切算法/停机时调用，防上一段输出残留） */
 static void Ammo_TriggerResetCtrl(void)
 {
@@ -462,24 +472,28 @@ static void Ammo_TriggerResetCtrl(void)
 /** @brief 复合滑模 PI+SMC（边界层 tanh）：非线性有界推力，误差再大也不无限加力；滑模项保证对周期扰动的鲁棒性 */
 static float Ammo_TriggerSMC(float e)
 {
-    float integ_lim = (trig_pi_imax < trig_out_max_cmd) ? trig_pi_imax : trig_out_max_cmd;
+    float lo, hi, integ_lim;
+    Ammo_TriggerBounds(&lo, &hi);
+    integ_lim = trig_pi_imax;
     float integ = trig_smc_integ + trig_smc_ki * e;
     float phi = (trig_smc_phi > 1.0f) ? trig_smc_phi : 1.0f;   /* 边界层宽度(rpm)，防高频抖振 */
     float sw;
 
     if (integ > integ_lim) integ = integ_lim;
     if (integ < -integ_lim) integ = -integ_lim;
+    if (integ > hi) integ = hi;
+    if (integ < lo) integ = lo;
 
     sw = trig_smc_ks * tanhf(e / phi);                        /* 滑模切换项，输出限幅在 ±Ks 内 */
     float out = trig_smc_kp * e + integ + sw;
 
     /* 条件积分：饱和时不继续同向积分 */
-    if ((out >= trig_out_max_cmd && e > 0.0f) || (out <= -trig_out_max_cmd && e < 0.0f))
+    if ((out >= hi && e > 0.0f) || (out <= lo && e < 0.0f))
     {
         integ = trig_smc_integ;
         out = trig_smc_kp * e + integ + sw;
-        if (out > trig_out_max_cmd) out = trig_out_max_cmd;
-        if (out < -trig_out_max_cmd) out = -trig_out_max_cmd;
+        if (out > hi) out = hi;
+        if (out < lo) out = lo;
     }
     trig_smc_integ = integ;
     return out;
@@ -488,21 +502,25 @@ static float Ammo_TriggerSMC(float e)
 /** @brief 位置式 PI（带积分限幅 + 条件积分抗饱和），供粘滑负载使用：堵转时立即给出足够电流，不靠增量慢慢攒 */
 static float Ammo_TriggerPI(float e)
 {
-    float integ_lim = (trig_pi_imax < trig_out_max_cmd) ? trig_pi_imax : trig_out_max_cmd;
+    float lo, hi, integ_lim;
+    Ammo_TriggerBounds(&lo, &hi);
+    integ_lim = trig_pi_imax;
     float integ = trig_pi_integ + trig_pi_ki * e;   /* 每 2ms 累加一次 */
     float out;
 
     if (integ > integ_lim) integ = integ_lim;
     if (integ < -integ_lim) integ = -integ_lim;
+    if (integ > hi) integ = hi;
+    if (integ < lo) integ = lo;
 
     out = trig_pi_kp * e + integ;
     /* 条件积分：输出未饱和时才保留这次积分累加，防退饱和后过冲 */
-    if ((out >= trig_out_max_cmd && e > 0.0f) || (out <= -trig_out_max_cmd && e < 0.0f))
+    if ((out >= hi && e > 0.0f) || (out <= lo && e < 0.0f))
     {
         integ = trig_pi_integ;
         out = trig_pi_kp * e + integ;
-        if (out > trig_out_max_cmd) out = trig_out_max_cmd;
-        if (out < -trig_out_max_cmd) out = -trig_out_max_cmd;
+        if (out > hi) out = hi;
+        if (out < lo) out = lo;
     }
 
     trig_pi_integ = integ;
@@ -588,10 +606,13 @@ static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
         trig_pos_err_rev = pe_rev;
 
         /* 位置 PID（积分提供稳态保持力矩，Kd 用原始转速做阻尼） */
-        float integ_lim = (trig_pos_imax < trig_out_max_cmd) ? trig_pos_imax : trig_out_max_cmd;
+        float lo, hi;
+        Ammo_TriggerBounds(&lo, &hi);
         float iout = trig_pos_iout + trig_pos_ki * pe_rev * dt;
-        if (iout > integ_lim) iout = integ_lim;
-        if (iout < -integ_lim) iout = -integ_lim;
+        if (iout > trig_pos_imax) iout = trig_pos_imax;
+        if (iout < -trig_pos_imax) iout = -trig_pos_imax;
+        if (iout > hi) iout = hi;
+        if (iout < lo) iout = lo;
         float v_ref = 0.0f;                                       /* 参考速度(rpm)：保持段为 0，移动段取 S 曲线斜率近似 */
         if (el_ms < move_ms && move_ms > 0.0f)
         {
@@ -600,13 +621,13 @@ static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
             v_ref = (float)(span * (3.14159265 / 2.0) * sinf(3.14159265f * x) / (move_ms * 0.001f) * 60.0);
         }
         float u = trig_pos_kp * pe_rev + iout + trig_pos_kd * (v_ref - fdb_rpm);
-        if ((u >= trig_out_max_cmd && pe_rev > 0.0f) || (u <= -trig_out_max_cmd && pe_rev < 0.0f))
+        if ((u >= hi && pe_rev > 0.0f) || (u <= lo && pe_rev < 0.0f))
         {
             iout = trig_pos_iout;
             u = trig_pos_kp * pe_rev + iout + trig_pos_kd * (v_ref - fdb_rpm);
-            if (u > trig_out_max_cmd) u = trig_out_max_cmd;
-            if (u < -trig_out_max_cmd) u = -trig_out_max_cmd;
         }
+        if (u > hi) u = hi;
+        if (u < lo) u = lo;
         trig_pos_iout = iout;
         out = (int16_t)u;
     }
@@ -622,20 +643,23 @@ static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
         float pe_rev = (float)(trig_pos_ref_rev - trig_pos_rev_d);      /* 位置误差(圈) */
         trig_pos_err_rev = pe_rev;
 
-        float integ_lim = (trig_pos_imax < trig_out_max_cmd) ? trig_pos_imax : trig_out_max_cmd;
+        float lo, hi;
+        Ammo_TriggerBounds(&lo, &hi);
         float iout = trig_pos_iout + trig_pos_ki * pe_rev * dt;
-        if (iout > integ_lim) iout = integ_lim;
-        if (iout < -integ_lim) iout = -integ_lim;
+        if (iout > trig_pos_imax) iout = trig_pos_imax;
+        if (iout < -trig_pos_imax) iout = -trig_pos_imax;
+        if (iout > hi) iout = hi;
+        if (iout < lo) iout = lo;
 
         float u = trig_pos_kp * pe_rev + iout + trig_pos_kd * (target_rpm - fdb_rpm);
         /* 条件积分：饱和且同向时不累加积分 */
-        if ((u >= trig_out_max_cmd && pe_rev > 0.0f) || (u <= -trig_out_max_cmd && pe_rev < 0.0f))
+        if ((u >= hi && pe_rev > 0.0f) || (u <= lo && pe_rev < 0.0f))
         {
             iout = trig_pos_iout;
             u = trig_pos_kp * pe_rev + iout + trig_pos_kd * (target_rpm - fdb_rpm);
-            if (u > trig_out_max_cmd) u = trig_out_max_cmd;
-            if (u < -trig_out_max_cmd) u = -trig_out_max_cmd;
         }
+        if (u > hi) u = hi;
+        if (u < lo) u = lo;
         trig_pos_iout = iout;
         out = (int16_t)u;
     }
@@ -812,9 +836,13 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
             break;
     }
 
-    /* 0x1FF 第 3 槽对应拨盘（反馈 0x207），其余槽填 0；统一受 trig_out_max_cmd 电流上限约束 */
-    if (out > trig_out_max_cmd) out = (int16_t)trig_out_max_cmd;
-    if (out < -trig_out_max_cmd) out = (int16_t)(-trig_out_max_cmd);
+    /* 0x1FF 第 3 槽对应拨盘（反馈 0x207），其余槽填 0；最终受在线输出上下限 trig_out_lo/trig_out_hi 约束(支持单向推力) */
+    {
+        float lo, hi;
+        Ammo_TriggerBounds(&lo, &hi);
+        if ((float)out > hi) out = (int16_t)hi;
+        if ((float)out < lo) out = (int16_t)lo;
+    }
     DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, (int16_t)out, 0);
 }
 
