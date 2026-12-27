@@ -3,9 +3,7 @@
 #include <math.h>
 
 data_ins_t data_ins = {0};
-float yawplace = 0;
 static MovingAvgFilter_t *accel_mav_filter[3] = {NULL, NULL, NULL};
-static MovingAvgFilter_t *yaw_mav_filter = NULL;
 float filtered_accel[3];
 static float ins_board_temp = 0;
 extern CAN_HandleTypeDef hcan2;
@@ -30,8 +28,6 @@ void INS_Task(void const * argument)
         accel_mav_filter[i] = MovingAvgFilter_Register(&mav_cfg);
         if (accel_mav_filter[i] == NULL) Error_Handler();
     }
-	yaw_mav_filter = MovingAvgFilter_Register(&mav_cfg);
-	if (yaw_mav_filter == NULL) Error_Handler();
 	while(1)
 	{
 		BMI088_read(gyro, accel, &temp);
@@ -42,7 +38,6 @@ void INS_Task(void const * argument)
 		vqf_update(&vqf_filter, gyro[0], gyro[1], gyro[2], filtered_accel[0], filtered_accel[1], filtered_accel[2]);
 		vqf_output(&vqf_filter);
 		INS_UpdateDataIns(gyro, filtered_accel);
-		yawplace = data_ins.yaw_total;
         vTaskDelayUntil(&xLastWakeTime, xPeriod);
 	}
 }
@@ -52,7 +47,7 @@ void INS_UpdateDataIns(const float gyro[3], const float accel[3])
 	data_ins.gyro_roll  = gyro[0];
 	data_ins.gyro_pitch = gyro[1];
 	data_ins.gyro_yaw   = gyro[2];
-	data_ins.accel[0] 	= filtered_accel[0];
+	data_ins.accel[0] = filtered_accel[0];
 	data_ins.accel[1] 	= filtered_accel[1];
 	data_ins.accel[2] 	= filtered_accel[2];
 	data_ins.pitch     	= vqf_filter.pitch;
