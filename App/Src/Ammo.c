@@ -27,9 +27,31 @@
  * 日常常改参数：拨盘转速 + 摩擦轮基准转速/方向
  * ========================================================================== */
 
-/* 拨盘转速（rpm，带符号：负值=正常拨弹方向） */
-#define TRIGGER_SHOOT_RPM     (-450)   /* 正常拨弹目标转速 */
-#define TRIGGER_BACK_RPM      (450)    /* 卡弹退弹倒转目标转速 */
+/* ==================== 拨盘射速宏（按 6 个齿位给 6 个独立射速，单位：发/秒） ====================
+ * 六齿拨盘：每转 1 圈 = 6 个齿依次拨过 = 6 发；转速(rpm) = 射速(发/秒) × 60 / 齿数。
+ * 例如：1 发/秒 -> 转速 = 1*60/6 = 10 rpm（方向为负 = 正常拨弹方向）。
+ * 默认 6 个宏全部 1.0f = 一秒一发。想换某一档射速：
+ *   1) 改下面 6 个宏里想用的那一个，或
+ *   2) 用 TRIGGER_RPS_SELECT 指定默认生效第几个宏（1~6），或
+ *   3) 在线改 trig_rps_override（发/秒，非 0 时优先用它，不用宏）。 */
+#define TRIGGER_TEETH_NUM     6        /* 拨盘齿数：6 齿 */
+#define TRIGGER_RPS_T1        1.0f     /* 齿位 1 射速：发/秒（默认 1 秒一发） */
+#define TRIGGER_RPS_T2        1.0f     /* 齿位 2 射速：发/秒 */
+#define TRIGGER_RPS_T3        1.0f     /* 齿位 3 射速：发/秒 */
+#define TRIGGER_RPS_T4        1.0f     /* 齿位 4 射速：发/秒 */
+#define TRIGGER_RPS_T5        1.0f     /* 齿位 5 射速：发/秒 */
+#define TRIGGER_RPS_T6        1.0f     /* 齿位 6 射速：发/秒 */
+#define TRIGGER_RPS_SELECT    1        /* 默认选用第几个射速宏（1~6 有效） */
+
+/* 由射速宏计算拨盘目标转速(rpm，负=拨弹方向)：rpm = -(射速 * 60 / 齿数) */
+#define TRIGGER_RPM_FROM_RPS(rps)  (-((float)(rps) * 60.0f / (float)TRIGGER_TEETH_NUM))
+#define TRIGGER_RPS_DEFAULT   ((TRIGGER_RPS_SELECT == 2) ? TRIGGER_RPS_T2 : \
+                               (TRIGGER_RPS_SELECT == 3) ? TRIGGER_RPS_T3 : \
+                               (TRIGGER_RPS_SELECT == 4) ? TRIGGER_RPS_T4 : \
+                               (TRIGGER_RPS_SELECT == 5) ? TRIGGER_RPS_T5 : \
+                               (TRIGGER_RPS_SELECT == 6) ? TRIGGER_RPS_T6 : TRIGGER_RPS_T1)
+#define TRIGGER_SHOOT_RPM     ((int)TRIGGER_RPM_FROM_RPS(TRIGGER_RPS_DEFAULT))  /* 正常拨弹目标转速（自动由射速算出，负值） */
+#define TRIGGER_BACK_RPM      (-TRIGGER_SHOOT_RPM)  /* 卡弹退弹倒转目标转速 = 拨弹转速等值反向（正数） */
 #define TRIGGER_DELAY_START_MS (4000)  /* 进发射后摩擦轮先转这么久(ms)，拨盘才启动 */
 
 /* 摩擦轮基准转速(rpm，填正数，转向由 _SIGN 决定)；下标对应 [0]ammo2up [1]ammo2left [2]ammo2right
@@ -90,7 +112,7 @@
 #define TRIGGER_STALL_RPM     (-30)                   /* 转速高于 -30 rpm 视为转不动 */
 #define TRIGGER_STALL_TICKS   (100 / AMMO_PERIOD_MS)  /* 连续 100ms 满足才确认卡弹 */
 #define TRIGGER_STALL_MAX     3                       /* 连续卡弹退弹 3 次后停车保护 */
-#define TRIGGER_SHOT_HOLD_MS  3000                    /* 每打出一发（掉速检测计数+1）后拨盘停转的间隔(ms)，0=不暂停 */
+#define TRIGGER_SHOT_HOLD_MS  0                       /* 每打出一发后拨盘暂停的间隔(ms)：0=不暂停（按设定射速连续转，保证一秒一发）；掉速发弹计数不再打断拨盘 */
 
 /* 摩擦轮数组：由顶部速度/方向宏填进来，顺序严格对应下标 [0]~[5]（不要调换顺序） */
 static const float ammo_set_base[AMMO_MOTOR_NUM] = {
