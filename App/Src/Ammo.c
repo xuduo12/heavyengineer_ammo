@@ -88,7 +88,7 @@
 #define AMMO_TICK_DIV         2          /* 1ms 基准分频：每 2 拍执行一次 */
 #define SHOOT_FLAG_HOLD_MS    4500       /* 打出一发后 shoot_flag 保持 0 的时间（ms） */
 #define MOTOR_FLT_FS_HZ       1000.0f    /* 转速滤波采样率（Hz），与 CAN 反馈频率 1kHz 一致 */
-#define AMMO_ARM_BLANK_MS     6000       /* 刚进入发射状态后的空转屏蔽时间（ms），期间不算发弹 */
+#define AMMO_ARM_BLANK_MS     4500       /* 进入发射后的空转屏蔽(ms)：默认 4.5s（拨盘延时启动 4s 后再留 0.5s），原 6s 会把拨盘前 2s 推的弹漏掉；可在线改 ammo_arm_blank_ms */
 #define AMMO_DETECT_MOTOR     3          /* 发弹检测用哪一路下标：3 = ammo1up(0x204) 一级上轮 */
 #define AMMO_MOTOR_NUM        6          /* 摩擦轮总数量 */
 
@@ -141,10 +141,17 @@ volatile float    ammo_comp[AMMO_MOTOR_NUM]      = {0};                         
 static   TickType_t ammo_comp_last_tick = 0;                                         /* 上一次累加补偿的时刻 */
 
 /* ---- 掉速检测门限（也可在线改） ---- */
-volatile float    ammo_dip_trig_rpm    = 35.0f;  /* 掉幅大于此值(rpm) 判为打出一发 */
-volatile float    ammo_dip_rearm_rpm   = 10.0f;  /* 掉幅回落到此值(rpm) 以下开始计时，准备下一发 */
-volatile uint16_t ammo_rearm_quiet_ms  = 50;     /* 掉幅持续低于回落门限这么久(ms)后重新允许计数 */
+volatile float    ammo_dip_trig_rpm    = 35.0f;  /* 掉幅大于此值(rpm) 判为打出一发（保留你设的 35；日志里掉幅大至 954rpm 可再按需上调） */
+volatile float    ammo_dip_rearm_rpm   = 25.0f;  /* 回落重新武装门限(rpm)：须低于触发阈值但别太低，10 会导致永远重新武装不上；改 25 */
+volatile uint16_t ammo_rearm_quiet_ms  = 30;     /* 掉幅持续低于回落门限这么久(ms)后重新允许计数：50->30 缩短回落等待 */
 volatile uint16_t ammo_min_interval_ms = 0;      /* 相邻两发最小间隔(ms)（0 = 不限制） */
+volatile uint16_t ammo_arm_blank_ms    = AMMO_ARM_BLANK_MS; /* 在线可调空转屏蔽(ms) */
+
+/* ---- 持久发弹记录（停机不清零，供事后核对「实际记到几发、每发间隔多少」） ---- */
+volatile uint32_t ammo_shot_total   = 0;         /* 累计检测到的发弹数：只增，停机不清零（可在线写 0 清零） */
+volatile uint32_t ammo_shot_tick_log[32];        /* 最近 32 发触发时刻(ms) 环形日志 */
+volatile float    ammo_shot_dip_log[32];         /* 对应每发触发时的掉幅(rpm) */
+volatile uint16_t ammo_shot_log_idx = 0;         /* 日志写入下标（每次 +1，读取时按下标 %32 或 &31 取） */
 
 /* ---- 调试观察量 ---- */
 volatile float      ammo_dbg_dip  = 0.0f;    /* 最近一次触发时的掉幅(rpm) */
@@ -360,15 +367,11 @@ void Ammo_Task(void const * argument)
             }
         }
 
-        /* ---- 4. 过了空转屏蔽期且处于发射状态才检测发弹，否则撤销计数许可 ---- */
+        /* ---- 4. 过了空转屏蔽期且处于发射状态才检测发弹；屏蔽期内不检测但保留武装状态(不再强制 shot_armed=0) ---- */
         if (GIMBAL_RC.status_ammo == 1 &&
             (int32_t)(xTaskGetTickCount() - detect_blank_until) >= 0)
         {
             Ammo_DropDetect(dip_peak);
-        }
-        else
-        {
-            shot_armed = 0;
         }
 
         Ammo_ShootFlag();
@@ -974,6 +977,10 @@ static void Ammo_DropDetect(const float dip[AMMO_MOTOR_NUM])
                     ammo_dip_peak[i] = dip[i];
                 }
                 ammo_drop_count++;
+                ammo_shot_total++;
+                ammo_shot_tick_log[ammo_shot_log_idx & 31u] = (uint32_t)now;
+                ammo_shot_dip_log[ammo_shot_log_idx & 31u]  = d;
+                ammo_shot_log_idx++;
                 last_shot_tick = now;
                 ammo_dbg_dip   = d;
                 ammo_dbg_tick  = now;
@@ -1012,7 +1019,7 @@ static void Ammo_DropDetect(const float dip[AMMO_MOTOR_NUM])
  * ========================================================================== */
 static void Ammo_DropDetect_Arm(void)
 {
-    detect_blank_until = xTaskGetTickCount() + pdMS_TO_TICKS(AMMO_ARM_BLANK_MS);
+    detect_blank_until = xTaskGetTickCount() + pdMS_TO_TICKS(ammo_arm_blank_ms);
 
     for (uint8_t i = 0; i < AMMO_MOTOR_NUM; i++)
     {
