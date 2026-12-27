@@ -74,6 +74,14 @@
 #define TRIGGER_PID_MAX_OUT   15000.0f   /* 拨盘输出电流限幅 */
 #define TRIGGER_PID_MAX_IOUT  12000.0f   /* 拨盘积分限幅（0 = 不限幅） */
 
+/* 拨盘 ADRC（一阶速度环）默认参数，供 trig_adrc_* 在线变量初始化；运行中改 volatile 变量即生效 */
+#define TRIG_ADRC_W0          40.0f     /* ESO 观测器带宽(rad/s)：越大扰动估计越快，过大放大转速噪声 */
+#define TRIG_ADRC_WC          15.0f     /* 控制带宽(rad/s)：u0 = wc*(v1 - z1)，对应速度环刚度 */
+#define TRIG_ADRC_B0          3.0f      /* 对象增益估计：dv(rpm)/dt ≈ b0*u(电流指令)。初值参考摩擦轮并保守取值，在线整定 */
+#define TRIG_ADRC_R           6000.0f   /* 跟踪微分器 TD 速度上限(rpm/s)，决定目标过渡快慢 */
+#define TRIG_ADRC_H           0.002f    /* ADRC 离散步长(s)，必须与 Ammo_TriggerUpdate 周期 2ms 一致 */
+#define TRIG_ADRC_OUT_MAX     10000.0f  /* ADRC 电流指令限幅 */
+
 /* 卡弹判断：起转后先等 TRIGGER_WAIT_TICKS 拍不判卡弹；之后若转速高于 STALL_RPM
  * （拨弹方向为负转速，接近 0 说明没转起来），连续 STALL_TICKS 拍即判卡弹并退弹。
  * 所有 XXX_TICKS 单位为拍（1 拍 = AMMO_PERIOD_MS = 2ms）。 */
@@ -181,6 +189,7 @@ typedef enum
 } trigger_state_e;
 
 static pid_type_def    trigger_pid;                                            /* 拨盘速度环 PID */
+static ADRC_type_def   trigger_adrc;                                           /* 拨盘速度环 ADRC（一阶） */
 static const fp32      trigger_pid_param[3] = {TRIGGER_PID_KP, TRIGGER_PID_KI, TRIGGER_PID_KD};  /* 初始值，运行中由 trig_kp/ki/kd 覆盖 */
 static trigger_state_e trigger_state     = TRIGGER_IDLE;
 static uint16_t        trigger_ticks     = 0;     /* 当前状态已运行拍数 */
@@ -191,6 +200,15 @@ volatile float         trig_kp = TRIGGER_PID_KP;  /* 在线可调：拨盘速度
 volatile float         trig_ki = TRIGGER_PID_KI;  /* 在线可调：拨盘速度环 Ki */
 volatile float         trig_kd = TRIGGER_PID_KD;  /* 在线可调：拨盘速度环 Kd */
 static TickType_t      trigger_hold_until = 0;    /* 打出一发后的拨盘暂停截止时刻 */
+
+/* ---- 拨盘控制器在线选择/调参（volatile，EmberProbe/TCL 可直接改 RAM 生效，无需重烧） ---- */
+volatile uint8_t  trig_ctrl_mode     = 0;             /* 0=增量 PID（现状），1=ADRC */
+volatile uint8_t  trig_fdb_use_raw   = 0;             /* 0=反馈用 speed_lp（现状），1=用未滤波 speed_rpm */
+volatile float    trig_adrc_w0       = TRIG_ADRC_W0;
+volatile float    trig_adrc_wc       = TRIG_ADRC_WC;
+volatile float    trig_adrc_b0       = TRIG_ADRC_B0;
+volatile float    trig_adrc_r        = TRIG_ADRC_R;
+volatile float    trig_adrc_out_max  = TRIG_ADRC_OUT_MAX;
 
 /* ==========================================================================
  * 主任务（每 2ms 执行一次）
