@@ -258,6 +258,16 @@ volatile uint8_t  trigger_firing_fb  = 0;                    /* 上报视觉的 
 volatile uint16_t trig_shot_max_push_ms = TRIG_SHOT_MAX_PUSH_MS; /* 单发推进兜底上限(ms) */
 volatile float    trig_fire_push_rpm = TRIG_FIRE_PUSH_RPM;   /* 门控单发推进转速(电机轴rpm,负=拨弹)：保证推弹有力且一齿迅速走完 */
 
+/* ---- 单发收尾主动刹车（在线可调）：收尾不直接给 0 电流，先按转速反向给刹车电流，把惯性滑行刹停再全零停 ----
+ * 原因(实测 cap_fast6 第4发双发)：收尾全零后拨盘靠惯性继续滑 0.1~0.9 圈(每发不等)，累积过冲把下一发预推进摩擦轮，
+ * 下一次启动 0.9 圈就撞弹并带出第二颗 → 双发。刹车后每发停在 3.2 圈附近、停位固定。 */
+volatile uint8_t  trig_brake_en   = 1;      /* 1=收尾启用主动刹车(默认)，0=旧行为(直接全零停) */
+volatile float    trig_brake_kd   = 4.0f;   /* 刹车电流增益：out = -kd * speed_rpm (rpm<0 时输出正=反向刹车)，受 trig_out_hi 限幅 */
+volatile uint16_t trig_brake_ms   = 150;    /* 最长刹车时间(ms)，超时也全零停 */
+volatile uint16_t trig_brake_rpm  = 80;     /* 刹到 |speed_rpm| < 该值即认为停住，全零停 */
+static   uint8_t     trig_braking      = 0;      /* 1=单发收尾后的主动刹车阶段进行中 */
+static   TickType_t  trig_brake_t0_ms  = 0;      /* 刹车阶段起始时刻 */
+
 /* ---- 拨盘控制器在线选择/调参（volatile，EmberProbe/TCL 可直接改 RAM 生效，无需重烧） ---- */
 volatile uint8_t  trig_ctrl_mode     = 6;             /* 0=增量 PID，1=ADRC，2=位置式 PI，3=滑模，4/5 测试用，6=位置环（默认：低速恒速射速位置控制） */
 volatile uint8_t  trig_fdb_use_raw   = 1;             /* 位置环阻尼反馈源：1=原始 speed_rpm（位置环实测最稳），0=speed_lp */
@@ -771,6 +781,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
     if (ammo_status != 1 || (int32_t)(now - trigger_delay_until) < 0)
     {
         Ammo_TriggerStop(1);
+        trig_braking       = 0;
         trigger_shot_seen  = ammo_drop_count;
         trigger_hold_until = 0;
         trigger_firing_fb  = 0;
@@ -788,6 +799,31 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
         static uint16_t shot_drop_base   = 0;
         static uint8_t  push_drop_seen   = 0;   /* 推弹期间摩擦轮3号轮出现过 > ammo_dip_trig_rpm 的掉速（原始信号，不受计数屏蔽影响） */
         const float one_tooth_motor_rev  = TRIGGER_GEAR_RATIO / (float)TRIGGER_TEETH_NUM;  /* 3591/187/6 ≈ 3.2005 电机圈 = 拨盘 60° = 1 齿 */
+
+        /* ---- 收尾主动刹车阶段：推完一齿不立即全零，先按转速反向刹车把惯性刹停，再全零停 ----
+         * 见 trig_brake_en 说明：防惯性滑行(0.1~0.9圈)累积过冲把下一发预推进摩擦轮 → 双发 */
+        if (trig_braking)
+        {
+            float rpm_b = (float)data_motor.Trigger_motor_measure.speed_rpm;
+            uint32_t bt = (uint32_t)(now - trig_brake_t0_ms);
+            uint32_t bms = (trig_brake_ms > 0u) ? (uint32_t)trig_brake_ms : 150u;
+            float rlim = (trig_brake_rpm > 0u) ? (float)trig_brake_rpm : 80.0f;
+            if (bt >= bms || (rpm_b < rlim && rpm_b > -rlim))
+            {
+                trig_braking = 0;
+                Ammo_TriggerStop(0);            /* 已停住/超时：全零停 */
+                return;
+            }
+            trigger_firing_fb = 0;
+            {
+                float brk = -trig_brake_kd * rpm_b;   /* rpm<0(仍在拨弹向转) → 输出正=反向刹车 */
+                float blim = (trig_out_hi > 0.0f) ? trig_out_hi : 3000.0f;  /* 刹车只用反向电流，幅值限到 +hi */
+                if (brk > blim) brk = blim;
+                if (brk < -blim) brk = -blim;
+                Ammo_TriggerSendOut((int16_t)brk);
+            }
+            return;
+        }
 
         /* 启动门控：只有【不在推弹中】时才检查 fire==1 与冷却 1.5s；一旦启动就锁存把这一齿推完。
          * 原因(实测)：视觉 fire 常为 13~29ms 短脉冲，若途中 fire 掉 0 就中止，子弹未进摩擦轮就刹车，永远发不出。 */
@@ -824,10 +860,16 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
         if (shot_done)
         {
             pushing = 0;
-            trigger_hold_until = now + pdMS_TO_TICKS(trig_shot_hold_ms);  /* 停满 1.5s 后才允许下一发 */
+            trigger_hold_until = now + pdMS_TO_TICKS(trig_shot_hold_ms);  /* 停满 1.5s 后才允许下一发(刹车也算在冷却内) */
             trigger_firing_fb  = 0;
             trigger_shot_seen  = ammo_drop_count;
-            Ammo_TriggerStop(0);                                        /* 立即 IDLE 全零停住 */
+            if (trig_brake_en)
+            {
+                trig_braking     = 1;           /* 先主动刹车，刹停后再全零停 */
+                trig_brake_t0_ms = now;
+                return;
+            }
+            Ammo_TriggerStop(0);                /* 未启用刹车：立即 IDLE 全零停住 */
             return;
         }
 
