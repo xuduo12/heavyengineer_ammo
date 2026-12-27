@@ -29,7 +29,7 @@
 
 /* ==================== 拨盘射速宏（按 6 个齿位给 6 个独立射速，单位：发/秒） ====================
  * 六齿拨盘：每转 1 圈 = 6 个齿依次拨过 = 6 发；转速(rpm) = 射速(发/秒) × 60 / 齿数。
- * 例如：1 发/秒 -> 转速 = 1*60/6 = 10 rpm（方向为负 = 正常拨弹方向）。
+ * 例如：1 发/秒 -> 拨盘输出轴 10 rpm -> 经 1:19.2 减速箱折算电机目标转速 = -192 rpm（负 = 正常拨弹方向）。
  * 默认 6 个宏全部 1.0f = 一秒一发。想换某一档射速：
  *   1) 改下面 6 个宏里想用的那一个，或
  *   2) 用 TRIGGER_RPS_SELECT 指定默认生效第几个宏（1~6），或
@@ -43,8 +43,12 @@
 #define TRIGGER_RPS_T6        1.0f     /* 齿位 6 射速：发/秒 */
 #define TRIGGER_RPS_SELECT    1        /* 默认选用第几个射速宏（1~6 有效） */
 
-/* 由射速宏计算拨盘目标转速(rpm，负=拨弹方向)：rpm = -(射速 * 60 / 齿数) */
-#define TRIGGER_RPM_FROM_RPS(rps)  (-((float)(rps) * 60.0f / (float)TRIGGER_TEETH_NUM))
+/* 减速比 1:19.2：CAN 反馈的 speed_rpm 是【电机轴转速】(减速箱前)，拨盘输出轴转速 = 电机转速 / 19.2。
+ * 换算链：射速(发/秒) -> 拨盘转速 = 射速 × 60 / 6 (rpm) -> 电机轴目标转速 = 拨盘转速 × 19.2。
+ * 例：1 发/秒 -> 拨盘 10 rpm -> 电机目标转速 = 10 × 19.2 = 192 rpm（负号 = 正常拨弹方向）。 */
+#define TRIGGER_GEAR_RATIO     19.2f  /* 减速箱减速比：电机轴转 19.2 圈 = 拨盘转 1 圈 */
+#define TRIGGER_DIAL_RPM_FROM_RPS(rps) ((float)(rps) * 60.0f / (float)TRIGGER_TEETH_NUM)
+#define TRIGGER_RPM_FROM_RPS(rps)  (-(TRIGGER_DIAL_RPM_FROM_RPS(rps) * TRIGGER_GEAR_RATIO))
 #define TRIGGER_RPS_DEFAULT   ((TRIGGER_RPS_SELECT == 2) ? TRIGGER_RPS_T2 : \
                                (TRIGGER_RPS_SELECT == 3) ? TRIGGER_RPS_T3 : \
                                (TRIGGER_RPS_SELECT == 4) ? TRIGGER_RPS_T4 : \
