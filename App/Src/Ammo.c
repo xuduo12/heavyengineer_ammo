@@ -210,6 +210,12 @@ volatile float    trig_adrc_b0       = TRIG_ADRC_B0;
 volatile float    trig_adrc_r        = TRIG_ADRC_R;
 volatile float    trig_adrc_out_max  = TRIG_ADRC_OUT_MAX;
 
+/* ---- 卡弹判定参数在线可调（默认值与上面宏一致；调控制器时可临时把 trig_stall_en 置 0 隔离状态机干扰） ---- */
+volatile uint8_t  trig_stall_en     = 1;                        /* 1=开启卡弹退弹（默认原行为），0=屏蔽卡弹检测 */
+volatile float    trig_stall_rpm    = (float)TRIGGER_STALL_RPM; /* 判定“转不动”的转速门限(rpm)，高于此值算转不动 */
+volatile uint16_t trig_wait_ms      = TRIGGER_WAIT_TICKS * AMMO_PERIOD_MS;  /* 进 SHOOT 后多久开始判卡弹(ms) */
+volatile uint16_t trig_back_ms      = TRIGGER_BACK_TICKS * AMMO_PERIOD_MS;  /* 每次退弹持续(ms) */
+
 /* ==========================================================================
  * 主任务（每 2ms 执行一次）
  * ========================================================================== */
@@ -475,10 +481,11 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
             out = Ammo_TriggerCalc(rpm, (float)TRIGGER_SHOOT_RPM);
             trigger_ticks++;
 
-            /* 刚起转 WAIT 时间内不判卡弹，避免启动加速段误判 */
-            if (trigger_ticks > TRIGGER_WAIT_TICKS)
+            /* 刚起转 WAIT 时间内不判卡弹，避免启动加速段误判；trig_stall_en=0 时整段屏蔽 */
+            if (trig_stall_en &&
+                trigger_ticks > (uint32_t)(trig_wait_ms / AMMO_PERIOD_MS))
             {
-                if (rpm > (float)TRIGGER_STALL_RPM)
+                if (rpm > trig_stall_rpm)
                 {
                     /* 目标 -1000 而实际高于 -40，说明没转起来，可能是卡弹 */
                     trigger_stall_n++;
@@ -502,7 +509,9 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
             out = Ammo_TriggerCalc(rpm, (float)TRIGGER_BACK_RPM);
             trigger_ticks++;
 
-            if (trigger_ticks >= TRIGGER_BACK_TICKS)
+            uint32_t back_ticks_need = (trig_back_ms > 0u)
+                                       ? (uint32_t)(trig_back_ms / AMMO_PERIOD_MS) : 1u;
+            if (trigger_ticks >= back_ticks_need)
             {
                 trigger_ticks   = 0;
                 trigger_stall_n = 0;
