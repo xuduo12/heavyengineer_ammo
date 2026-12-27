@@ -48,10 +48,13 @@
 #define TRIGGER_RPS_T6        1.0f     /* 齿位 6 射速：发/秒 */
 #define TRIGGER_RPS_SELECT    1        /* 默认选用第几个射速宏（1~6 有效） */
 
-/* 减速比 1:19.2：CAN 反馈的 speed_rpm 是【电机轴转速】(减速箱前)，拨盘输出轴转速 = 电机转速 / 19.2。
- * 换算链：射速(发/秒) -> 拨盘转速 = 射速 × 60 / 6 (rpm) -> 电机轴目标转速 = 拨盘转速 × 19.2。
- * 例：1 发/秒 -> 拨盘 10 rpm -> 电机目标转速 = 10 × 19.2 = 192 rpm（负号 = 正常拨弹方向）。 */
-#define TRIGGER_GEAR_RATIO     19.2f  /* 减速箱减速比：电机轴转 19.2 圈 = 拨盘转 1 圈 */
+/* 减速比 187:3591（= 3591/187 ≈ 19.2032，约等于 1:19.2）：CAN 反馈的 speed_rpm 是【电机轴转速】(减速箱前)，
+ * 拨盘输出轴转速 = 电机转速 / (3591/187)。
+ * 换算链：射速(发/秒) -> 拨盘转速 = 射速 × 60 / 6 (rpm) -> 电机轴目标转速 = 拨盘转速 × 减速比。
+ * 例：1 发/秒 -> 拨盘 10 rpm -> 电机目标转速 = 10 × 19.2032 ≈ 192.03 rpm（负号 = 正常拨弹方向）。 */
+#define TRIGGER_GEAR_NUM       187    /* 减速箱齿数比：输入(电机)187 齿 */
+#define TRIGGER_GEAR_DEN       3591   /* 减速箱齿数比：输出(拨盘)3591 齿 */
+#define TRIGGER_GEAR_RATIO     ((float)TRIGGER_GEAR_DEN / (float)TRIGGER_GEAR_NUM)  /* 减速比 = 3591/187 ≈ 19.2032 */
 #define TRIGGER_DIAL_RPM_FROM_RPS(rps) ((float)(rps) * 60.0f / (float)TRIGGER_TEETH_NUM)
 #define TRIGGER_RPM_FROM_RPS(rps)  (-(TRIGGER_DIAL_RPM_FROM_RPS(rps) * TRIGGER_GEAR_RATIO))
 #define TRIGGER_RPS_DEFAULT   ((TRIGGER_RPS_SELECT == 2) ? TRIGGER_RPS_T2 : \
@@ -780,7 +783,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
         static TickType_t push_start_ms  = 0;
         static double   push_start_pos   = 0.0;
         static uint16_t shot_drop_base   = 0;
-        const float one_tooth_motor_rev  = TRIGGER_GEAR_RATIO / (float)TRIGGER_TEETH_NUM;  /* 3.2 电机圈 = 拨盘 60° = 1 发 */
+        const float one_tooth_motor_rev  = TRIGGER_GEAR_RATIO / (float)TRIGGER_TEETH_NUM;  /* 3591/187/6 ≈ 3.2005 电机圈 = 拨盘 60° = 1 齿 */
 
         /* 启动门控：只有【不在推弹中】时才检查 fire==1 与冷却 1.5s；一旦启动就锁存把这一齿推完。
          * 原因(实测)：视觉 fire 常为 13~29ms 短脉冲，若途中 fire 掉 0 就中止，子弹未进摩擦轮就刹车，永远发不出。 */
@@ -803,10 +806,13 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
         }
 
         float pushed_rev = (float)(push_start_pos - trig_pos_rev_d);   /* 拨弹方向为负，转正得已走电机圈数 */
+        uint8_t got_drop = (ammo_drop_count != shot_drop_base);         /* 摩擦轮3号轮掉速检测=弹确实打出去了 */
         uint8_t shot_done = 0;
-        if (pushed_rev >= one_tooth_motor_rev) shot_done = 1;           /* 已推进一齿位置：这是“打出一发”的硬位条件，绝不提前停 */
+        /* 收尾必须同时满足：①拨盘走满一齿(约3.2005电机圈) ②摩擦轮掉速确认已射出。
+         * 只走满位置但没掉速(实测有齿口卡滞、弹没进轮) -> 继续往前顶，直到掉速或最多多顶半齿兜底，避免「到轮口停住留残弹」。 */
+        if (got_drop && pushed_rev >= one_tooth_motor_rev) shot_done = 1;
+        if (pushed_rev >= one_tooth_motor_rev * 1.5f) shot_done = 1;    /* 多顶半齿仍无掉速的安全兜底，防连推两发 */
         if ((uint32_t)(now - push_start_ms) >= (uint32_t)trig_shot_max_push_ms) shot_done = 1; /* 超时兜底收尾 */
-        (void)shot_drop_base;                                          /* 掉速计数只作观察/补偿，不再作为提前停转判据（会误触发「到预制轮就停」） */
 
         if (shot_done)
         {
