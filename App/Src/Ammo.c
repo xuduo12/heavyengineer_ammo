@@ -201,6 +201,7 @@ volatile float         trig_ki = TRIGGER_PID_KI;  /* 在线可调：拨盘速度
 volatile float         trig_kd = TRIGGER_PID_KD;  /* 在线可调：拨盘速度环 Kd */
 static TickType_t      trigger_hold_until = 0;    /* 打出一发后的拨盘暂停截止时刻 */
 static float           trig_pi_integ      = 0.0f; /* 位置式 PI 的积分电流累加量 */
+static float           trig_smc_integ     = 0.0f; /* 复合滑模 PI+SMC 的积分电流累加量 */
 
 /* ---- 拨盘控制器在线选择/调参（volatile，EmberProbe/TCL 可直接改 RAM 生效，无需重烧） ---- */
 volatile uint8_t  trig_ctrl_mode     = 0;             /* 0=增量 PID（现状），1=ADRC，2=位置式 PI */
@@ -222,6 +223,14 @@ volatile float    trig_pi_kp        = 6.0f;      /* 位置式 PI 比例增益：
 volatile float    trig_pi_ki        = 0.02f;     /* 位置式 PI 每拍积分增量系数（2ms 周期） */
 volatile float    trig_pi_imax      = 3000.0f;   /* 积分项贡献电流上限 */
 volatile float    trig_out_max_cmd  = 15000.0f;  /* 拨盘电流指令总上限（所有模式统一受此约束，默认 15000 与原一致） */
+
+/* ---- 复合滑模(mode=3: PI + 边界层tanh滑模项) 参数，及通用电流抖动 dither（默认关闭） ---- */
+volatile float    trig_smc_kp       = 3.0f;     /* 比例项增益（电流/rpm） */
+volatile float    trig_smc_ki       = 0.01f;    /* 积分每拍增量系数（2ms 周期） */
+volatile float    trig_smc_ks       = 2000.0f;  /* 滑模切换幅值 Ks：最大额外推力（电流单位，±Ks 有界） */
+volatile float    trig_smc_phi      = 100.0f;   /* 边界层宽度(rpm)：越小越接近理想滑模，越小越容易抖振 */
+volatile float    trig_dither_amp   = 0.0f;     /* 电流抖动幅值（0=关闭，默认 0） */
+volatile float    trig_dither_hz    = 30.0f;    /* 电流抖动频率(Hz) */
 
 /* ==========================================================================
  * 主任务（每 2ms 执行一次）
@@ -390,7 +399,34 @@ static void Ammo_TriggerResetCtrl(void)
 {
     PID_clear(&trigger_pid);
     ADRC_Reset(&trigger_adrc);
-    trig_pi_integ = 0.0f;
+    trig_pi_integ  = 0.0f;
+    trig_smc_integ = 0.0f;
+}
+
+/** @brief 复合滑模 PI+SMC（边界层 tanh）：非线性有界推力，误差再大也不无限加力；滑模项保证对周期扰动的鲁棒性 */
+static float Ammo_TriggerSMC(float e)
+{
+    float integ_lim = (trig_pi_imax < trig_out_max_cmd) ? trig_pi_imax : trig_out_max_cmd;
+    float integ = trig_smc_integ + trig_smc_ki * e;
+    float phi = (trig_smc_phi > 1.0f) ? trig_smc_phi : 1.0f;   /* 边界层宽度(rpm)，防高频抖振 */
+    float sw;
+
+    if (integ > integ_lim) integ = integ_lim;
+    if (integ < -integ_lim) integ = -integ_lim;
+
+    sw = trig_smc_ks * tanhf(e / phi);                        /* 滑模切换项，输出限幅在 ±Ks 内 */
+    float out = trig_smc_kp * e + integ + sw;
+
+    /* 条件积分：饱和时不继续同向积分 */
+    if ((out >= trig_out_max_cmd && e > 0.0f) || (out <= -trig_out_max_cmd && e < 0.0f))
+    {
+        integ = trig_smc_integ;
+        out = trig_smc_kp * e + integ + sw;
+        if (out > trig_out_max_cmd) out = trig_out_max_cmd;
+        if (out < -trig_out_max_cmd) out = -trig_out_max_cmd;
+    }
+    trig_smc_integ = integ;
+    return out;
 }
 
 /** @brief 位置式 PI（带积分限幅 + 条件积分抗饱和），供粘滑负载使用：堵转时立即给出足够电流，不靠增量慢慢攒 */
@@ -439,16 +475,34 @@ static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
         return (int16_t)ADRC_Calc(&trigger_adrc, fdb_rpm, target_rpm, 0);
     }
 
+    int16_t out;
     if (mode == 2u)
     {
-        return (int16_t)Ammo_TriggerPI(target_rpm - fdb_rpm);
+        out = (int16_t)Ammo_TriggerPI(target_rpm - fdb_rpm);
+    }
+    else if (mode == 3u)
+    {
+        out = (int16_t)Ammo_TriggerSMC(target_rpm - fdb_rpm);
+    }
+    else
+    {
+        trigger_pid.Kp = trig_kp;
+        trigger_pid.Ki = trig_ki;
+        trigger_pid.Kd = trig_kd;
+        trigger_pid.max_out = trig_out_max_cmd;   /* 内部限幅同步在线总上限，防内部多积 */
+        out = (int16_t)PID_calc(&trigger_pid, fdb_rpm, target_rpm);
     }
 
-    trigger_pid.Kp = trig_kp;
-    trigger_pid.Ki = trig_ki;
-    trigger_pid.Kd = trig_kd;
-    trigger_pid.max_out = trig_out_max_cmd;   /* 内部限幅同步在线总上限，防内部多积 */
-    return (int16_t)PID_calc(&trigger_pid, fdb_rpm, target_rpm);
+    /* 可选电流抖动（默认 amp=0 关闭）：叠加小幅正弦电流使拨盘保持微滑动，抑制粘滑「停—冲」循环 */
+    if (trig_dither_amp > 0.0f && trig_dither_hz > 0.0f)
+    {
+        float out_d = (float)out + trig_dither_amp *
+                      sinf(6.2831853f * trig_dither_hz * ((float)HAL_GetTick() * 0.001f));
+        if (out_d > trig_out_max_cmd) out_d = trig_out_max_cmd;
+        if (out_d < -trig_out_max_cmd) out_d = -trig_out_max_cmd;
+        out = (int16_t)out_d;
+    }
+    return out;
 }
 
 /** @brief 拨盘停机复位并下发全零帧（reset_stall=1 时连卡弹计数一起清零） */
