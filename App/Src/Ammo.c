@@ -8,7 +8,7 @@
   * 拨盘（1 个，反馈 0x207，CAN2）：走 0x1FF 第 3 槽。
   *
   * 发射状态 GIMBAL_RC.status_ammo：0=停转，2=同 0（预留），1=发射：
-  *   摩擦轮起转；TRIGGER_DELAY_START_MS 内拨盘不动，之后按 TRIGGER_SHOOT_RPM 拨弹。
+  *   摩擦轮起转；TRIGGER_DELAY_START_MS 内拨盘不动，之后按顶部射速宏(TRIGGER_RPS_T1~T6)换算的转速连续拨弹。
   * 发弹检测：CAN 中断算"滤波转速 - 原始转速"的掉幅峰值，本任务每拍读取；
   *   掉幅 > ammo_dip_trig_rpm 记一发，回落到 rearm 以下并安静 ammo_rearm_quiet_ms 后才允许下一发计数。
   * 单发间隔：计数 +1 后拨盘暂停 TRIGGER_SHOT_HOLD_MS（默认 1 秒）再继续拨弹。
@@ -225,18 +225,21 @@ static TickType_t      trigger_hold_until = 0;    /* 打出一发后的拨盘暂
 static float           trig_pi_integ      = 0.0f; /* 位置式 PI 的积分电流累加量 */
 static float           trig_smc_integ     = 0.0f; /* 复合滑模 PI+SMC 的积分电流累加量 */
 
+/* ---- 射速在线指定（优先于 6 个宏） ---- */
+volatile float    trig_rps_override  = 0.0f;    /* 在线射速(发/秒)：>0 时优先用它代替宏；0=使用顶部 TRIGGER_RPS_* 宏 */
+
 /* ---- 拨盘控制器在线选择/调参（volatile，EmberProbe/TCL 可直接改 RAM 生效，无需重烧） ---- */
-volatile uint8_t  trig_ctrl_mode     = 0;             /* 0=增量 PID（现状），1=ADRC，2=位置式 PI */
-volatile uint8_t  trig_fdb_use_raw   = 0;             /* 0=反馈用 speed_lp（现状），1=用未滤波 speed_rpm */
+volatile uint8_t  trig_ctrl_mode     = 6;             /* 0=增量 PID，1=ADRC，2=位置式 PI，3=滑模，4/5 测试用，6=位置环（默认：低速恒速射速位置控制） */
+volatile uint8_t  trig_fdb_use_raw   = 1;             /* 位置环阻尼反馈源：1=原始 speed_rpm（位置环实测最稳），0=speed_lp */
 volatile float    trig_adrc_w0       = TRIG_ADRC_W0;
 volatile float    trig_adrc_wc       = TRIG_ADRC_WC;
 volatile float    trig_adrc_b0       = TRIG_ADRC_B0;
 volatile float    trig_adrc_r        = TRIG_ADRC_R;
 volatile float    trig_adrc_out_max  = TRIG_ADRC_OUT_MAX;
 
-/* ---- 卡弹判定参数在线可调（默认值与上面宏一致；调控制器时可临时把 trig_stall_en 置 0 隔离状态机干扰） ---- */
-volatile uint8_t  trig_stall_en     = 1;                        /* 1=开启卡弹退弹（默认原行为），0=屏蔽卡弹检测 */
-volatile float    trig_stall_rpm    = (float)TRIGGER_STALL_RPM; /* 判定“转不动”的转速门限(rpm)，高于此值算转不动 */
+/* ---- 卡弹判定参数在线可调（低速位置环默认关闭退弹干扰，卡阻靠位置积分自动加力） ---- */
+volatile uint8_t  trig_stall_en     = 0;                        /* 0=不卡弹退弹（位置环默认，连续恒速拨弹），1=开启退弹保护 */
+volatile float    trig_stall_rpm    = (float)TRIGGER_STALL_RPM; /* 判定“转不动”的转速门限(rpm)：开启退弹时请按低速目标速度调小 */
 volatile uint16_t trig_wait_ms      = TRIGGER_WAIT_TICKS * AMMO_PERIOD_MS;  /* 进 SHOOT 后多久开始判卡弹(ms) */
 volatile uint16_t trig_back_ms      = TRIGGER_BACK_TICKS * AMMO_PERIOD_MS;  /* 每次退弹持续(ms) */
 
@@ -244,7 +247,7 @@ volatile uint16_t trig_back_ms      = TRIGGER_BACK_TICKS * AMMO_PERIOD_MS;  /* �
 volatile float    trig_pi_kp        = 6.0f;      /* 位置式 PI 比例增益：1 rpm 误差给多少电流指令 */
 volatile float    trig_pi_ki        = 0.02f;     /* 位置式 PI 每拍积分增量系数（2ms 周期） */
 volatile float    trig_pi_imax      = 3000.0f;   /* 积分项贡献电流上限 */
-volatile float    trig_out_max_cmd  = 15000.0f;  /* 拨盘电流指令总上限（所有模式统一受此约束，默认 15000 与原一致） */
+volatile float    trig_out_max_cmd  = 8000.0f;   /* 拨盘电流指令总上限（默认 8000，实测位置环在此限幅下最稳） */
 
 /* ---- 复合滑模(mode=3: PI + 边界层tanh滑模项) 参数，及通用电流抖动 dither（默认关闭） ---- */
 volatile float    trig_smc_kp       = 3.0f;     /* 比例项增益（电流/rpm） */
@@ -258,10 +261,10 @@ volatile float    trig_ff_cur       = -3000.0f; /* mode 5 前馈电流（默认�
 volatile float    trig_ff_kp        = 1.0f;     /* mode 5 比例反馈增益（电流/rpm） */
 
 /* ---- 位置环(mode=6) 参数：位置斜坡参考 + 位置PID（Kp 电流/圈、Ki 电流/(圈·s)、Kd 电流/rpm） ---- */
-volatile float    trig_pos_kp       = 6000.0f;  /* 位置比例增益（电流指令/圈误差） */
-volatile float    trig_pos_ki       = 20000.0f; /* 位置积分增益（电流/(圈误差·秒)），提供克服阻力的稳态推力 */
-volatile float    trig_pos_kd       = 2.0f;     /* 速度阻尼（电流/rpm 速度误差），防止脱开后冲飞 */
-volatile float    trig_pos_imax     = 8000.0f;  /* 位置积分项电流上限 */
+volatile float    trig_pos_kp       = 2000.0f;  /* 位置比例增益（电流指令/圈误差）：实测稳定值 2000 */
+volatile float    trig_pos_ki       = 8000.0f;  /* 位置积分增益（电流/(圈误差·秒)）：实测稳定值 8000 */
+volatile float    trig_pos_kd       = 20.0f;    /* 速度阻尼（电流/rpm 速度误差）：实测稳定值 20 */
+volatile float    trig_pos_imax     = 4000.0f;  /* 位置积分项电流上限 */
 volatile float    trig_pos_cpr      = 8192.0f;  /* 编码器每圈格数（用于参考位置与位置误差换算） */
 volatile float    trig_pos_err_rev  = 0.0f;     /* 观察量：当前位置误差（圈） */
 volatile float    trig_pos_rev_now  = 0.0f;     /* 观察量：拨盘多圈累计位置(圈)，由 speed_rpm 积分得到 */
@@ -493,7 +496,14 @@ static float Ammo_TriggerPI(float e)
     return out;
 }
 
-/** @brief 拨盘速度环统一入口：按 trig_ctrl_mode 选控制器；切换算法时清状态避免突跳 */
+/** @brief 当前正常拨弹目标转速(rpm，负值)：在线 trig_rps_override>0 优先，否则用顶部 6 个射速宏 */
+static float Ammo_TriggerTargetRpm(void)
+{
+    float rps = (trig_rps_override > 0.0f) ? trig_rps_override : (float)TRIGGER_RPS_DEFAULT;
+    return TRIGGER_RPM_FROM_RPS(rps);   /* -(rps*60/齿数) */
+}
+
+/** @brief 拨盘速度/位置环统一入口：按 trig_ctrl_mode 选控制器；切换算法时清状态避免突跳 */
 static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
 {
     static uint8_t last_mode = 0xFF;
@@ -657,9 +667,9 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
             trigger_state = TRIGGER_SHOOT;
             break;
 
-        /* 正常拨弹：目标转速取顶部宏 TRIGGER_SHOOT_RPM */
+        /* 正常拨弹：目标转速由顶部射速宏(或在线 trig_rps_override)换算得到 */
         case TRIGGER_SHOOT:
-            out = Ammo_TriggerCalc(rpm, (float)TRIGGER_SHOOT_RPM);
+            out = Ammo_TriggerCalc(rpm, Ammo_TriggerTargetRpm());
             trigger_ticks++;
 
             /* 刚起转 WAIT 时间内不判卡弹，避免启动加速段误判；trig_stall_en=0 时整段屏蔽 */
