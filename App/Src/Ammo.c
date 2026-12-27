@@ -242,10 +242,8 @@ volatile float    trig_pos_kd       = 2.0f;     /* 速度阻尼（电流/rpm 速
 volatile float    trig_pos_imax     = 8000.0f;  /* 位置积分项电流上限 */
 volatile float    trig_pos_cpr      = 8192.0f;  /* 编码器每圈格数（用于参考位置与位置误差换算） */
 volatile float    trig_pos_err_rev  = 0.0f;     /* 观察量：当前位置误差（圈） */
-static   float    trig_pos_total    = 0.0f;     /* 拨盘多圈累计位置（编码器格），2ms 连续累加 */
-static   uint16_t trig_pos_last_ecd = 0;
-static   uint8_t  trig_pos_init     = 0;
-static   float    trig_pos_ref      = 0.0f;     /* 位置参考（编码器格），按目标速度斜坡推进 */
+volatile int32_t  trigger_pos_counts = 0;       /* 拨盘多圈累计位置（编码器格），由 CAN_receive.c 1kHz ISR 累加 */
+static   double   trig_pos_ref      = 0.0;     /* 位置参考（编码器格，double 防长时间累加掉精度），按目标速度推进 */
 static   uint8_t  trig_pos_ref_valid = 0;
 static   float    trig_pos_iout     = 0.0f;     /* 位置环积分贡献的电流 */
 
@@ -501,11 +499,12 @@ static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
         float cpr = (trig_pos_cpr > 100.0f) ? trig_pos_cpr : 8192.0f;
         if (!trig_pos_ref_valid)
         {
-            trig_pos_ref = trig_pos_total;       /* 首次进入对齐当前位置 */
+            trig_pos_ref = (double)trigger_pos_counts;  /* 首次进入对齐当前位置 */
             trig_pos_ref_valid = 1;
         }
-        trig_pos_ref += target_rpm * (cpr / 60.0f) * dt;   /* 参考位置斜坡推进（counts/拍） */
-        float pe_rev = (trig_pos_ref - trig_pos_total) / cpr;
+        trig_pos_ref += (double)target_rpm * (cpr / 60.0) * (double)dt;  /* 参考位置按目标速度斜坡推进 */
+        double pe_d = (trig_pos_ref - (double)trigger_pos_counts) / (double)cpr;
+        float pe_rev = (float)pe_d;
         trig_pos_err_rev = pe_rev;
 
         float integ_lim = (trig_pos_imax < trig_out_max_cmd) ? trig_pos_imax : trig_out_max_cmd;
@@ -585,24 +584,6 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
 {
     int16_t    out = 0;
     TickType_t now = xTaskGetTickCount();
-
-    /* 多圈位置连续累加（任何状态下都更新，供位置环与位置观察使用；8192 格一圈，±4096 判跨圈） */
-    {
-        uint16_t ecd_now = data_motor.Trigger_motor_measure.ecd;
-        if (!trig_pos_init)
-        {
-            trig_pos_last_ecd = ecd_now;
-            trig_pos_init = 1;
-        }
-        else
-        {
-            int32_t d = (int32_t)ecd_now - (int32_t)trig_pos_last_ecd;
-            if (d > 4096)       d -= 8192;
-            else if (d < -4096) d += 8192;
-            trig_pos_total += (float)d;
-            trig_pos_last_ecd = ecd_now;
-        }
-    }
 
     /* 以下两种情况拨盘保持不转并复位：
      *   1) 非发射状态（ammo_status != 1）
