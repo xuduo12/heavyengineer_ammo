@@ -141,8 +141,8 @@ volatile float    ammo_comp[AMMO_MOTOR_NUM]      = {0};                         
 static   TickType_t ammo_comp_last_tick = 0;                                         /* 上一次累加补偿的时刻 */
 
 /* ---- 掉速检测门限（也可在线改） ---- */
-volatile float    ammo_dip_trig_rpm    = 50.0f;  /* 掉幅大于此值(rpm) 判为打出一发 */
-volatile float    ammo_dip_rearm_rpm   = 20.0f;  /* 掉幅回落到此值(rpm) 以下开始计时，准备下一发 */
+volatile float    ammo_dip_trig_rpm    = 35.0f;  /* 掉幅大于此值(rpm) 判为打出一发 */
+volatile float    ammo_dip_rearm_rpm   = 10.0f;  /* 掉幅回落到此值(rpm) 以下开始计时，准备下一发 */
 volatile uint16_t ammo_rearm_quiet_ms  = 50;     /* 掉幅持续低于回落门限这么久(ms)后重新允许计数 */
 volatile uint16_t ammo_min_interval_ms = 0;      /* 相邻两发最小间隔(ms)（0 = 不限制） */
 
