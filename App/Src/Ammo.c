@@ -124,7 +124,7 @@
 #define TRIGGER_SHOT_HOLD_MS  1500                    /* 打一发后停顿间隔(ms)：默认 1500，满 1.5 秒才允许打下一发（在线变量 trig_shot_hold_ms 同步） */
 #define TRIGGER_FIRE_GATE_EN  1                       /* 1=按视觉 fire 门控拨弹（fire==1 且距上一发>=1.5s 才推一发）；0=恢复旧的连续拨弹逻辑 */
 #define TRIG_SHOT_MAX_PUSH_MS 800                     /* 单发最长推进时间(ms)兜底：掉速计数与一齿位置都未到位时强制收尾 */
-#define TRIG_FIRE_PUSH_RPM   (-800.0f)                /* 门控单发推进目标转速(电机轴rpm)：-500->-800 提速，一齿3.2圈约0.24s推完即停，仍留足力气 */
+#define TRIG_FIRE_PUSH_RPM   (-1000.0f)                /* 门控单发推进目标转速(电机轴rpm)：-500->-800 提速，一齿3.2圈约0.24s推完即停，仍留足力气 */
 
 /* 摩擦轮数组：由顶部速度/方向宏填进来，顺序严格对应下标 [0]~[5]（不要调换顺序） */
 static const float ammo_set_base[AMMO_MOTOR_NUM] = {
@@ -287,9 +287,9 @@ volatile float    trig_ff_cur       = -3000.0f; /* mode 5 前馈电流（默认�
 volatile float    trig_ff_kp        = 1.0f;     /* mode 5 比例反馈增益（电流/rpm） */
 
 /* ---- 位置环(mode=6) 参数：位置斜坡参考 + 位置PID（Kp 电流/圈、Ki 电流/(圈·s)、Kd 电流/rpm） ---- */
-volatile float    trig_pos_kp       = 3000.0f;  /* 位置比例增益（电流/圈误差）：3000，位置一落后更快加推力(原 2000 推弹偏弱) */
-volatile float    trig_pos_ki       = 8000.0f;  /* 位置积分增益（电流/(圈误差·秒)）：实测稳定值 8000 */
-volatile float    trig_pos_kd       = 35.0f;    /* 速度阻尼（电流/rpm 速度误差）：35 增强超速抑制，让拨弹更匀速、每发间隔更接近设定射速 */
+volatile float    trig_pos_kp       = 3600.0f;  /* 位置比例增益（电流/圈误差）：3000，位置一落后更快加推力(原 2000 推弹偏弱) */
+volatile float    trig_pos_ki       = 9000.0f;  /* 位置积分增益（电流/(圈误差·秒)）：实测稳定值 8000 */
+volatile float    trig_pos_kd       = 45.0f;    /* 速度阻尼（电流/rpm 速度误差）：35 增强超速抑制，让拨弹更匀速、每发间隔更接近设定射速 */
 volatile float    trig_pos_imax     = 15000.0f;  /* 位置积分项电流上限：8000 让积分能蓄到足够推力把弹顶进摩擦轮(原 4000 太小) */
 volatile float    trig_pos_err_rev  = 0.0f;     /* 观察量：当前位置误差（圈） */
 volatile float    trig_step_move_ms = 300.0f;   /* 步进模式(mode 7)：每齿移动时间(ms)，其余时间停住保持位置 */
