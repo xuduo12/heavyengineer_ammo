@@ -64,6 +64,7 @@ Link/Src/LinkProtocol.c \
 Link/Src/LinkGimbal.c \
 Link/Src/Link.c \
 Library/Src/BMI088.c \
+Library/Src/c2c.c \
 Library/Src/CAN_receive.c \
 Library/Src/crc_ref.c \
 Library/Src/fifo.c \
@@ -80,6 +81,7 @@ Library/Src/VQF_filter.c \
 Library/Src/alg_filter.c \
 Library/Src/dm_imu.c \
 App/Src/Ammo.c \
+App/Src/Chassis.c \
 App/Src/Data.c \
 App/Src/Gimbal.c \
 App/Src/INS.c \
