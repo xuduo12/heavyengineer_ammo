@@ -804,9 +804,9 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
 
         float pushed_rev = (float)(push_start_pos - trig_pos_rev_d);   /* 拨弹方向为负，转正得已走电机圈数 */
         uint8_t shot_done = 0;
-        if (ammo_drop_count != shot_drop_base) shot_done = 1;           /* 掉速检测到一发已射出 */
-        if (pushed_rev >= one_tooth_motor_rev) shot_done = 1;           /* 或已推进一齿位置 */
+        if (pushed_rev >= one_tooth_motor_rev) shot_done = 1;           /* 已推进一齿位置：这是“打出一发”的硬位条件，绝不提前停 */
         if ((uint32_t)(now - push_start_ms) >= (uint32_t)trig_shot_max_push_ms) shot_done = 1; /* 超时兜底收尾 */
+        (void)shot_drop_base;                                          /* 掉速计数只作观察/补偿，不再作为提前停转判据（会误触发「到预制轮就停」） */
 
         if (shot_done)
         {
