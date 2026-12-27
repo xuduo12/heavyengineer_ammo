@@ -26,7 +26,7 @@ typedef struct
 extern data_ins_t data_ins;
 
 void INS_Board_Init(void);
-void INS_UpdateDataIns(const float gyro[3], const float accel[3]);
+void INS_UpdateDataIns(const float gyro[3], const float accel[3], float temp);
 void INS_Task(void const * argument);
 
 #endif
