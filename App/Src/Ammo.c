@@ -253,7 +253,7 @@ volatile float    trig_pi_ki        = 0.02f;     /* 位置式 PI 每拍积分增
 volatile float    trig_pi_imax      = 3000.0f;   /* 积分项贡献电流上限 */
 volatile float    trig_out_max_cmd  = 8000.0f;   /* 拨盘内部限幅参考（供 PID/ADRC 内部限幅使用） */
 volatile float    trig_out_lo       = -8000.0f;  /* 电流指令下限（默认 -8000 = 只允许拨弹方向的幅值范围）；单向推力时设 hi=0 */
-volatile float    trig_out_hi       = 8000.0f;   /* 电流指令上限：设 0 则只允许负向(拨弹方向)推力，超速只断力不反刹 */
+volatile float    trig_out_hi       = -300.0f;   /* 电流指令上限(准单向推力): 只允许 <=-300 之外极小的反向电流(-300~0)，避免反向大电流把电机往回拽造成抖动 */
 
 /* ---- 复合滑模(mode=3: PI + 边界层tanh滑模项) 参数，及通用电流抖动 dither（默认关闭） ---- */
 volatile float    trig_smc_kp       = 3.0f;     /* 比例项增益（电流/rpm） */
@@ -271,7 +271,6 @@ volatile float    trig_pos_kp       = 2000.0f;  /* 位置比例增益（电流�
 volatile float    trig_pos_ki       = 8000.0f;  /* 位置积分增益（电流/(圈误差·秒)）：实测稳定值 8000 */
 volatile float    trig_pos_kd       = 20.0f;    /* 速度阻尼（电流/rpm 速度误差）：实测稳定值 20 */
 volatile float    trig_pos_imax     = 4000.0f;  /* 位置积分项电流上限 */
-volatile float    trig_pos_cpr      = 8192.0f;  /* 编码器每圈格数（用于参考位置与位置误差换算） */
 volatile float    trig_pos_err_rev  = 0.0f;     /* 观察量：当前位置误差（圈） */
 volatile float    trig_step_move_ms = 300.0f;   /* 步进模式(mode 7)：每齿移动时间(ms)，其余时间停住保持位置 */
 volatile uint16_t trig_step_count   = 0;        /* 观察量：已累计步进的齿数 */
