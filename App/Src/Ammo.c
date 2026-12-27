@@ -242,8 +242,9 @@ volatile float    trig_pos_kd       = 2.0f;     /* 速度阻尼（电流/rpm 速
 volatile float    trig_pos_imax     = 8000.0f;  /* 位置积分项电流上限 */
 volatile float    trig_pos_cpr      = 8192.0f;  /* 编码器每圈格数（用于参考位置与位置误差换算） */
 volatile float    trig_pos_err_rev  = 0.0f;     /* 观察量：当前位置误差（圈） */
-volatile int32_t  trigger_pos_counts = 0;       /* 拨盘多圈累计位置（编码器格），由 CAN_receive.c 1kHz ISR 累加 */
-static   double   trig_pos_ref      = 0.0;     /* 位置参考（编码器格，double 防长时间累加掉精度），按目标速度推进 */
+volatile float    trig_pos_rev_now  = 0.0f;     /* 观察量：拨盘多圈累计位置(圈)，由 speed_rpm 积分得到 */
+static   double   trig_pos_ref_rev  = 0.0;     /* 位置参考(圈, double)，按目标速度斜坡推进 */
+static   double   trig_pos_rev_d    = 0.0;     /* 多圈累计位置(圈, double)，转速积分 */
 static   uint8_t  trig_pos_ref_valid = 0;
 static   float    trig_pos_iout     = 0.0f;     /* 位置环积分贡献的电流 */
 
@@ -496,15 +497,13 @@ static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
     if (mode == 6u)
     {
         const float dt = (float)AMMO_PERIOD_MS * 0.001f;
-        float cpr = (trig_pos_cpr > 100.0f) ? trig_pos_cpr : 8192.0f;
         if (!trig_pos_ref_valid)
         {
-            trig_pos_ref = (double)trigger_pos_counts;  /* 首次进入对齐当前位置 */
+            trig_pos_ref_rev = trig_pos_rev_d;          /* 首次进入对齐当前位置(圈) */
             trig_pos_ref_valid = 1;
         }
-        trig_pos_ref += (double)target_rpm * (cpr / 60.0) * (double)dt;  /* 参考位置按目标速度斜坡推进 */
-        double pe_d = (trig_pos_ref - (double)trigger_pos_counts) / (double)cpr;
-        float pe_rev = (float)pe_d;
+        trig_pos_ref_rev += (double)target_rpm * (double)dt / 60.0;  /* 参考位置按目标速度推进(圈) */
+        float pe_rev = (float)(trig_pos_ref_rev - trig_pos_rev_d);      /* 位置误差(圈) */
         trig_pos_err_rev = pe_rev;
 
         float integ_lim = (trig_pos_imax < trig_out_max_cmd) ? trig_pos_imax : trig_out_max_cmd;
@@ -583,7 +582,17 @@ static void Ammo_TriggerStop(uint8_t reset_stall)
 static void Ammo_TriggerUpdate(uint8_t ammo_status)
 {
     int16_t    out = 0;
+    static TickType_t pos_last_ms = 0;
     TickType_t now = xTaskGetTickCount();
+
+    /* 多圈位置用转速积分(圈)：不依赖编码器逐帧差分，避免 200Hz 反馈在高速时每帧接近一圈导致解卷绕错圈 */
+    {
+        uint32_t dms = (uint32_t)(now - pos_last_ms);
+        pos_last_ms = now;
+        if (dms > 50u) dms = AMMO_PERIOD_MS;     /* 首次或异常间隔保护 */
+        trig_pos_rev_d += (double)data_motor.Trigger_motor_measure.speed_rpm * (double)dms / 60000.0;
+        trig_pos_rev_now = (float)trig_pos_rev_d;
+    }
 
     /* 以下两种情况拨盘保持不转并复位：
      *   1) 非发射状态（ammo_status != 1）
