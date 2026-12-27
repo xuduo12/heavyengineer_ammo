@@ -12,7 +12,8 @@
   * 二、发射档位（遥控器 GIMBAL_RC.status_ammo）
   *   0 = 停转；2 = 同 0（预留）；1 = 发射：
   *     · 摩擦轮先空转 WHEEL_SPINUP_MS(4000ms)，这段时间拨盘不动；
-  *     · 之后进入视觉 fire 单发门控：fire==1 且距上一发收尾满 SHOT_INTERVAL_MS(1500ms) 才推一发；
+  *     · 之后进入视觉 fire 单发门控：fire 从 0 变 1（上升沿）且距上一发收尾满 SHOT_INTERVAL_MS(1500ms) 才推一发，
+ *       一个 fire 脉冲只打一发（fire 持续高电平不会连发）；
   *     · 推弹中锁存，直到「拨盘走满一齿 且 3 号轮掉速确认弹已打出」才收尾；
   *       走满一齿但没看到掉速就继续顶，最多多顶 1/4 齿兜底；另有 PUSH_MAX_MS(1200ms) 超时兜底；
   *     · 收尾后先主动刹车（按转速反向给电流）把惯性刹停，再全零停机，停满冷却时间；
@@ -181,6 +182,7 @@ volatile float    trig_fire_push_rpm = PUSH_RPM;            /* 推弹目标转�
 volatile uint8_t  trigger_firing_fb = 0;                    /* 1=正在推弹（上报视觉 status bit1） */
 static TickType_t trigger_hold_until = 0;       /* 冷却截止时刻，到点前不许再推 */
 static uint16_t   trigger_shot_seen  = 0;       /* 已处理过的发弹计数 */
+static uint8_t    fire_prev          = 0;       /* 上一拍 fire 电平，用于取上升沿（一个脉冲只打一发） */
 
 /* ---- 收尾主动刹车：收尾先按转速反向给电流把惯性刹停，再全零停，防止滑行过冲把下一发预推出去 ---- */
 volatile uint8_t  trig_brake_en   = 1;    /* 1=启用主动刹车，0=收尾直接全零停 */
@@ -407,6 +409,11 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
     static TickType_t pos_last_ms = 0;
     TickType_t now = xTaskGetTickCount();
 
+    /* 只认 fire 的上升沿：一个 fire 脉冲（0→1→0）最多触发一发，fire 一直高电平也只打一发 */
+    uint8_t fire_now  = (data_miniPC_aim.fire == 1u) ? 1u : 0u;
+    uint8_t fire_rise = (fire_now && !fire_prev) ? 1u : 0u;
+    fire_prev = fire_now;
+
     /* 累计拨盘位置(圈)：用转速积分，不用编码器逐帧差分，避免高速时解卷绕出错 */
     {
         uint32_t dms = (uint32_t)(now - pos_last_ms);
@@ -451,7 +458,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
         return;
     }
 
-    /* ---- 视觉 fire 单发门控 ---- */
+    /* ---- 视觉 fire 单发门控（上升沿触发，一个脉冲一发） ---- */
     static uint8_t    pushing        = 0;   /* 1=正在推一发 */
     static TickType_t push_start_ms  = 0;
     static double     push_start_pos = 0.0;
@@ -462,7 +469,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
         if (!pushing)
         {
             uint8_t can_start = ((int32_t)(now - trigger_hold_until) >= 0) &&
-                                (data_miniPC_aim.fire == 1u) &&
+                                fire_rise &&
                                 miniPC_target_online((uint32_t)now);
             if (!can_start)
             {
