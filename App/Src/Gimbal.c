@@ -1,12 +1,10 @@
 /**
   * @file  Gimbal.c
-  * @brief 云台三电机（CAN2 DM，MIT 模式）位置控制：六状态机 + BACK 自瞄
+  * @brief 云台控制：三个达妙电机（CAN2），位置控制 + BACK 自瞄
   *
-  * 电机映射：0x1 = Pit[0] 俯仰主驱动(pitch)，0x2 = Pit[1] 俯仰从驱动(档位角，位置记为 pos1)，
-  *           0x3 = Pit[2] 偏航(yaw)。
-  * 模式来源：GIMBAL_RC.status_gimbal（0=停 1=BACK 2=FRONT）。
-  * 控制周期：vTaskDelayUntil 固定 5 ms（200 Hz）；每路 MIT 发送后保留 osDelay(1)，
-  * 5 ms 绝对节拍会吸收这些延时，保证整拍严格 200 Hz。
+  * 电机：0x1 = Pit[0] 俯仰(pitch)，0x2 = Pit[1] 俯仰从电机（记角度限制档位），0x3 = Pit[2] 偏航(yaw)。
+  * 档位来自遥控器 GIMBAL_RC.status_gimbal（0=停 1=BACK 后向 2=FRONT 前向）。
+  * 每 5ms 跑一次（200Hz）；每发一帧 MIT 控制后 osDelay(1)。
   */
 #include "Gimbal.h"
 #include "cmsis_os.h"
@@ -14,9 +12,7 @@
 #include "motor.h"
 #include "UART_miniPC.h"
 #include "VT13_rc_ctrl.h"
-#include "dm_imu.h"
 #include "CAN_receive.h"
-#include "Chassis.h"
 #include "remote_control.h"
 
 /* ==========================================================================
