@@ -418,8 +418,14 @@ static uint8_t PitchGravCalStep(float pos, float vel, float tor_fb, float *torq_
 /** @brief 上报编码器角(rad)与状态：DM 状态码 0/1 正常，>1 判故障 */
 static void Gimbal_ReportAimState(void)
 {
+    extern volatile uint8_t trigger_firing_fb;   /* Ammo.c：视觉 fire 门控推弹进行中为 1 */
     uint8_t st  = (gimbal_mode != GIMBAL_MODE_ZERO) ? UART_MINIPC_ST_READY : 0;
     uint8_t flt = UART_MINIPC_FAULT_NONE;
+
+    if (trigger_firing_fb)
+    {
+        st |= UART_MINIPC_ST_FIRING;   /* status bit1：实际推弹/发弹期间为 1，供视觉记录 fire_fb_on */
+    }
 
     if (data_motor.Pit_motor_measure[0].err > 1 ||
         data_motor.Pit_motor_measure[1].err > 1 ||

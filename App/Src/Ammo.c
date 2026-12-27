@@ -11,7 +11,8 @@
   *   摩擦轮起转；TRIGGER_DELAY_START_MS 内拨盘不动，之后按射速推进并在每打一发后停 trig_shot_hold_ms。
   * 发弹检测：CAN 中断算"滤波转速 - 原始转速"的掉幅峰值，本任务每拍读取；
   *   掉幅 > ammo_dip_trig_rpm 记一发，回落到 rearm 以下并安静 ammo_rearm_quiet_ms 后才允许下一发计数。
-  * 打一发停一秒：每检测到发弹(ammo_drop_count+1)后，状态机切 IDLE 发全零电流停 trig_shot_hold_ms（默认 1000ms，0=连续不停）。
+  * 视觉 fire 单发门控(trig_fire_gate_en=1 默认)：fire==1 且距上次收尾满 trig_shot_hold_ms(1500ms)才推一发；
+  *   推完(掉速计数+1 或走完一齿或超时兜底)即切 IDLE 全零停满 1.5s，任一条件不满足立即停住。推弹期间上报 status bit1(FIRING)=1。
   * 拨盘控制：默认 mode=6 位置环（参考位置按射速推进，位置 P+I + 速度阻尼 Kd），电流上下限 trig_out_lo/hi
   *   默认 -16000/-300（准单向推力：推弹电流上限给到 16000 保证力矩，反向只允许微小电流避免拽回抖动）。
   *   其它可选模式（trig_ctrl_mode 在线切换）：0=增量PID 1=ADRC 2=位置PI 3=滑模 5=前馈+比例 7=S曲线按齿步进。
@@ -25,6 +26,7 @@
 #include "Gimbal.h"      /* GIMBAL_RC 遥控器数据源宏（status_ammo / status_gimbal） */
 #include "math.h"
 #include "ADRC.h"
+#include "UART_miniPC.h"   /* data_miniPC_aim.fire / miniPC_target_online / UART_MINIPC_ST_* */
 
 /* ==========================================================================
  * 日常常改参数：拨盘转速 + 摩擦轮基准转速/方向
@@ -119,7 +121,9 @@
 #define TRIGGER_STALL_RPM     (-30)                   /* 转速高于 -30 rpm 视为转不动 */
 #define TRIGGER_STALL_TICKS   (100 / AMMO_PERIOD_MS)  /* 连续 100ms 满足才确认卡弹 */
 #define TRIGGER_STALL_MAX     3                       /* 连续卡弹退弹 3 次后停车保护 */
-#define TRIGGER_SHOT_HOLD_MS  1000                    /* 打一发停一秒：每检测到打出一发后拨盘停顿(ms)，0=连续不停顿。运行中可改在线变量 trig_shot_hold_ms */
+#define TRIGGER_SHOT_HOLD_MS  1500                    /* 打一发后停顿间隔(ms)：默认 1500，满 1.5 秒才允许打下一发（在线变量 trig_shot_hold_ms 同步） */
+#define TRIGGER_FIRE_GATE_EN  1                       /* 1=按视觉 fire 门控拨弹（fire==1 且距上一发>=1.5s 才推一发）；0=恢复旧的连续拨弹逻辑 */
+#define TRIG_SHOT_MAX_PUSH_MS 1000                    /* 单发最长推进时间(ms)兜底：掉速计数与一齿位置都未到位时强制收尾 */
 
 /* 摩擦轮数组：由顶部速度/方向宏填进来，顺序严格对应下标 [0]~[5]（不要调换顺序） */
 static const float ammo_set_base[AMMO_MOTOR_NUM] = {
@@ -241,7 +245,10 @@ static float           trig_smc_integ     = 0.0f; /* 复合滑模 PI+SMC 的积�
 
 /* ---- 射速在线指定（优先于 6 个宏） ---- */
 volatile float    trig_rps_override  = 0.0f;    /* 在线射速(发/秒)：>0 时优先用它代替宏；0=使用顶部 TRIGGER_RPS_* 宏 */
-volatile uint16_t trig_shot_hold_ms  = TRIGGER_SHOT_HOLD_MS; /* 打一发停多久(ms)：默认 1000 即打一发停一秒；0=连续不暂停 */
+volatile uint16_t trig_shot_hold_ms  = TRIGGER_SHOT_HOLD_MS; /* 打一发后停住时间(ms)：默认 1500，期间拨盘 IDLE 全零不动 */
+volatile uint8_t  trig_fire_gate_en  = TRIGGER_FIRE_GATE_EN; /* 1=fire==1 且冷却满才推一发（默认），0=旧连续拨弹 */
+volatile uint8_t  trigger_firing_fb  = 0;                    /* 上报视觉的 firing 状态（Gimbal_ReportAimState 用它置 status bit1） */
+volatile uint16_t trig_shot_max_push_ms = TRIG_SHOT_MAX_PUSH_MS; /* 单发推进兜底上限(ms) */
 
 /* ---- 拨盘控制器在线选择/调参（volatile，EmberProbe/TCL 可直接改 RAM 生效，无需重烧） ---- */
 volatile uint8_t  trig_ctrl_mode     = 6;             /* 0=增量 PID，1=ADRC，2=位置式 PI，3=滑模，4/5 测试用，6=位置环（默认：低速恒速射速位置控制） */
@@ -758,8 +765,75 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
         Ammo_TriggerStop(1);
         trigger_shot_seen  = ammo_drop_count;
         trigger_hold_until = 0;
+        trigger_firing_fb  = 0;
         return;
     }
+
+    /* ==================== 视觉 fire 门控模式（默认启用） ====================
+     * 必须同时满足：① fire==1（且视觉链路在线，防断线残留 fire=1）② 距上次推弹收尾 >= trig_shot_hold_ms(1500ms)。
+     * 任一不满足：拨盘直接切 IDLE 全零停住。满足后推进最多一齿(电机 3.2 圈)或掉速计数 +1 即收尾，进入 1.5s 停顿。 */
+    if (trig_fire_gate_en)
+    {
+        static uint8_t  pushing          = 0;
+        static TickType_t push_start_ms  = 0;
+        static double   push_start_pos   = 0.0;
+        static uint16_t shot_drop_base   = 0;
+        const float one_tooth_motor_rev  = TRIGGER_GEAR_RATIO / (float)TRIGGER_TEETH_NUM;  /* 3.2 电机圈 = 拨盘 60° = 1 发 */
+
+        /* 停顿计时未到 或 fire!=1：立即停住（IDLE 全零电流），并清 firing 反馈位 */
+        if ((int32_t)(now - trigger_hold_until) < 0 ||
+            data_miniPC_aim.fire != 1u ||
+            !miniPC_target_online((uint32_t)now))
+        {
+            if (pushing)
+            {
+                /* 推弹中途 fire 撤销或链路掉线：同样进入 1.5s 冷却，防紧接着补推造成连发 */
+                pushing = 0;
+                trigger_hold_until = now + pdMS_TO_TICKS(trig_shot_hold_ms);
+            }
+            trigger_firing_fb = 0;
+            trigger_shot_seen = ammo_drop_count;
+            Ammo_TriggerStop(0);
+            return;
+        }
+
+        /* 两个条件都满足：未在推弹则启动一发；正在推弹则推进到一发完成即停 */
+        if (!pushing)
+        {
+            pushing         = 1;
+            push_start_ms   = now;
+            push_start_pos  = trig_pos_rev_d;
+            shot_drop_base  = ammo_drop_count;
+        }
+
+        float pushed_rev = (float)(push_start_pos - trig_pos_rev_d);   /* 拨弹方向为负，转正得已走电机圈数 */
+        uint8_t shot_done = 0;
+        if (ammo_drop_count != shot_drop_base) shot_done = 1;           /* 掉速检测到一发已射出 */
+        if (pushed_rev >= one_tooth_motor_rev) shot_done = 1;           /* 或已推进一齿位置 */
+        if ((uint32_t)(now - push_start_ms) >= (uint32_t)trig_shot_max_push_ms) shot_done = 1; /* 超时兜底收尾 */
+
+        if (shot_done)
+        {
+            pushing = 0;
+            trigger_hold_until = now + pdMS_TO_TICKS(trig_shot_hold_ms);  /* 停满 1.5s 后才允许下一发 */
+            trigger_firing_fb  = 0;
+            trigger_shot_seen  = ammo_drop_count;
+            Ammo_TriggerStop(0);                                        /* 立即 IDLE 全零停住 */
+            return;
+        }
+
+        /* 推弹进行中：上报 status bit1=1（firing），位置环推进拨弹 */
+        trigger_firing_fb = 1;
+        {
+            const float rpm_push = trig_fdb_use_raw
+                                   ? (float)data_motor.Trigger_motor_measure.speed_rpm
+                                   : data_motor.Trigger_motor_measure.speed_lp;
+            out = Ammo_TriggerCalc(rpm_push, Ammo_TriggerTargetRpm());
+        }
+        Ammo_TriggerSendOut(out);
+        return;
+    }
+    trigger_firing_fb = 0;
 
     /* 打一发停 N 秒(trig_shot_hold_ms)：只有当前不在暂停中时才响应新发弹计数，保证停满设定时间不被残余掉速续期 */
     if ((int32_t)(now - trigger_hold_until) >= 0)
