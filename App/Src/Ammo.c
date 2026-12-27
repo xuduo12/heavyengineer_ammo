@@ -200,6 +200,7 @@ volatile float         trig_kp = TRIGGER_PID_KP;  /* 在线可调：拨盘速度
 volatile float         trig_ki = TRIGGER_PID_KI;  /* 在线可调：拨盘速度环 Ki */
 volatile float         trig_kd = TRIGGER_PID_KD;  /* 在线可调：拨盘速度环 Kd */
 static TickType_t      trigger_hold_until = 0;    /* 打出一发后的拨盘暂停截止时刻 */
+static float           trig_pi_integ      = 0.0f; /* 位置式 PI 的积分电流累加量 */
 
 /* ---- 拨盘控制器在线选择/调参（volatile，EmberProbe/TCL 可直接改 RAM 生效，无需重烧） ---- */
 volatile uint8_t  trig_ctrl_mode     = 0;             /* 0=增量 PID（现状），1=ADRC，2=位置式 PI */
@@ -220,7 +221,7 @@ volatile uint16_t trig_back_ms      = TRIGGER_BACK_TICKS * AMMO_PERIOD_MS;  /* �
 volatile float    trig_pi_kp        = 6.0f;      /* 位置式 PI 比例增益：1 rpm 误差给多少电流指令 */
 volatile float    trig_pi_ki        = 0.02f;     /* 位置式 PI 每拍积分增量系数（2ms 周期） */
 volatile float    trig_pi_imax      = 3000.0f;   /* 积分项贡献电流上限 */
-volatile float    trig_out_max_cmd  = 15000.0f;  /* 拨盘电流指令总上限（mode 2 及 PI 内用；mode 0 的 max_out 仍为宏值） */
+volatile float    trig_out_max_cmd  = 15000.0f;  /* 拨盘电流指令总上限（所有模式统一受此约束，默认 15000 与原一致） */
 
 /* ==========================================================================
  * 主任务（每 2ms 执行一次）
@@ -392,26 +393,27 @@ static void Ammo_TriggerResetCtrl(void)
     trig_pi_integ = 0.0f;
 }
 
-/** @brief 位置式 PI（带积分限幅抗饱和），供粘滑负载使用：堵转时立即给出足够电流，不需要靠增量慢慢攒 */
+/** @brief 位置式 PI（带积分限幅 + 条件积分抗饱和），供粘滑负载使用：堵转时立即给出足够电流，不靠增量慢慢攒 */
 static float Ammo_TriggerPI(float e)
 {
-    float kp = trig_pi_kp, ki = trig_pi_ki;
-    float integ = trig_pi_integ + ki * e;              /* 每 2ms 累加一次 */
+    float integ_lim = (trig_pi_imax < trig_out_max_cmd) ? trig_pi_imax : trig_out_max_cmd;
+    float integ = trig_pi_integ + trig_pi_ki * e;   /* 每 2ms 累加一次 */
     float out;
-    float integ_lim = trig_pi_imax;                    /* 积分项限幅，直接限积分贡献的电流 */
+
     if (integ > integ_lim) integ = integ_lim;
     if (integ < -integ_lim) integ = -integ_lim;
-    out = kp * e + integ;
-    /* 输出饱和时回退积分（条件积分），避免退饱和后过冲 */
-    if ((out > trig_out_max_cmd && integ * e > 0.0f) ||
-        (out < -trig_out_max_cmd && integ * e > 0.0f))
+
+    out = trig_pi_kp * e + integ;
+    /* 条件积分：输出未饱和时才保留这次积分累加，防退饱和后过冲 */
+    if ((out >= trig_out_max_cmd && e > 0.0f) || (out <= -trig_out_max_cmd && e < 0.0f))
     {
-        integ = trig_pi_integ;                         /* 保持上一拍积分 */
+        integ = trig_pi_integ;
+        out = trig_pi_kp * e + integ;
+        if (out > trig_out_max_cmd) out = trig_out_max_cmd;
+        if (out < -trig_out_max_cmd) out = -trig_out_max_cmd;
     }
+
     trig_pi_integ = integ;
-    out = kp * e + integ;
-    if (out > trig_out_max_cmd) out = trig_out_max_cmd;
-    if (out < -trig_out_max_cmd) out = -trig_out_max_cmd;
     return out;
 }
 
@@ -445,6 +447,7 @@ static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
     trigger_pid.Kp = trig_kp;
     trigger_pid.Ki = trig_ki;
     trigger_pid.Kd = trig_kd;
+    trigger_pid.max_out = trig_out_max_cmd;   /* 内部限幅同步在线总上限，防内部多积 */
     return (int16_t)PID_calc(&trigger_pid, fdb_rpm, target_rpm);
 }
 
@@ -572,7 +575,9 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
             break;
     }
 
-    /* 0x1FF 第 3 槽对应拨盘（反馈 0x207），其余槽填 0 */
+    /* 0x1FF 第 3 槽对应拨盘（反馈 0x207），其余槽填 0；统一受 trig_out_max_cmd 电流上限约束 */
+    if (out > trig_out_max_cmd) out = (int16_t)trig_out_max_cmd;
+    if (out < -trig_out_max_cmd) out = (int16_t)(-trig_out_max_cmd);
     DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, (int16_t)out, 0);
 }
 
