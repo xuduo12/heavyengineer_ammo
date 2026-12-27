@@ -11,7 +11,10 @@
   *   摩擦轮起转；TRIGGER_DELAY_START_MS 内拨盘不动，之后按顶部射速宏(TRIGGER_RPS_T1~T6)换算的转速连续拨弹。
   * 发弹检测：CAN 中断算"滤波转速 - 原始转速"的掉幅峰值，本任务每拍读取；
   *   掉幅 > ammo_dip_trig_rpm 记一发，回落到 rearm 以下并安静 ammo_rearm_quiet_ms 后才允许下一发计数。
-  * 单发间隔：计数 +1 后拨盘暂停 TRIGGER_SHOT_HOLD_MS（默认 1 秒）再继续拨弹。
+  * 单发间隔：计数 +1 后暂停拨盘的时间由 TRIGGER_SHOT_HOLD_MS 决定（当前默认 0 = 不暂停，按设定射速连续拨弹）。
+  * 拨盘控制：默认 mode=6 位置环（参考位置按射速推进，位置 P+I + 速度阻尼 Kd），电流上下限 trig_out_lo/hi
+  *   默认 -8000/-300（准单向推力：只给拨弹方向推力、不反向猛拽电机，实测抑制粘滑抖动最好）。
+  *   其它可选模式（trig_ctrl_mode 在线切换）：0=增量PID 1=ADRC 2=位置PI 3=滑模 5=前馈+比例 7=S曲线按齿步进。
   * 转速补偿：每发把设定值加 ammo_comp_step，超窗口无弹则清零。
   */
 #include "Ammo.h"
