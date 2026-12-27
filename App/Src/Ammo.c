@@ -8,10 +8,10 @@
   * 拨盘（1 个，反馈 0x207，CAN2）：走 0x1FF 第 3 槽。
   *
   * 发射状态 GIMBAL_RC.status_ammo：0=停转，2=同 0（预留），1=发射：
-  *   摩擦轮起转；TRIGGER_DELAY_START_MS 内拨盘不动，之后按顶部射速宏(TRIGGER_RPS_T1~T6)换算的转速连续拨弹。
+  *   摩擦轮起转；TRIGGER_DELAY_START_MS 内拨盘不动，之后按射速推进并在每打一发后停 trig_shot_hold_ms。
   * 发弹检测：CAN 中断算"滤波转速 - 原始转速"的掉幅峰值，本任务每拍读取；
   *   掉幅 > ammo_dip_trig_rpm 记一发，回落到 rearm 以下并安静 ammo_rearm_quiet_ms 后才允许下一发计数。
-  * 单发间隔：计数 +1 后暂停拨盘的时间由 TRIGGER_SHOT_HOLD_MS 决定（当前默认 0 = 不暂停，按设定射速连续拨弹）。
+  * 打一发停一秒：每检测到发弹(ammo_drop_count+1)后拨盘停 trig_shot_hold_ms（默认 1000ms，0=连续不停）。
   * 拨盘控制：默认 mode=6 位置环（参考位置按射速推进，位置 P+I + 速度阻尼 Kd），电流上下限 trig_out_lo/hi
   *   默认 -16000/-300（准单向推力：推弹电流上限给到 16000 保证力矩，反向只允许微小电流避免拽回抖动）。
   *   其它可选模式（trig_ctrl_mode 在线切换）：0=增量PID 1=ADRC 2=位置PI 3=滑模 5=前馈+比例 7=S曲线按齿步进。
@@ -119,7 +119,7 @@
 #define TRIGGER_STALL_RPM     (-30)                   /* 转速高于 -30 rpm 视为转不动 */
 #define TRIGGER_STALL_TICKS   (100 / AMMO_PERIOD_MS)  /* 连续 100ms 满足才确认卡弹 */
 #define TRIGGER_STALL_MAX     3                       /* 连续卡弹退弹 3 次后停车保护 */
-#define TRIGGER_SHOT_HOLD_MS  0                       /* 每打出一发后拨盘暂停的间隔(ms)：0=不暂停（按设定射速连续转，保证一秒一发）；掉速发弹计数不再打断拨盘 */
+#define TRIGGER_SHOT_HOLD_MS  1000                    /* 打一发停一秒：每检测到打出一发后拨盘停顿(ms)，0=连续不停顿。运行中可改在线变量 trig_shot_hold_ms */
 
 /* 摩擦轮数组：由顶部速度/方向宏填进来，顺序严格对应下标 [0]~[5]（不要调换顺序） */
 static const float ammo_set_base[AMMO_MOTOR_NUM] = {
@@ -141,10 +141,10 @@ volatile float    ammo_comp[AMMO_MOTOR_NUM]      = {0};                         
 static   TickType_t ammo_comp_last_tick = 0;                                         /* 上一次累加补偿的时刻 */
 
 /* ---- 掉速检测门限（也可在线改） ---- */
-volatile float    ammo_dip_trig_rpm    = 35.0f;  /* 掉幅大于此值(rpm) 判为打出一发（保留你设的 35；日志里掉幅大至 954rpm 可再按需上调） */
+volatile float    ammo_dip_trig_rpm    = 60.0f;  /* 掉幅大于此值(rpm) 判为打出一发：60 过滤 40 左右的噪声波动，实测单发掉幅多在 100~250 */
 volatile float    ammo_dip_rearm_rpm   = 25.0f;  /* 回落重新武装门限(rpm)：须低于触发阈值但别太低，10 会导致永远重新武装不上；改 25 */
 volatile uint16_t ammo_rearm_quiet_ms  = 30;     /* 掉幅持续低于回落门限这么久(ms)后重新允许计数：50->30 缩短回落等待 */
-volatile uint16_t ammo_min_interval_ms = 0;      /* 相邻两发最小间隔(ms)（0 = 不限制） */
+volatile uint16_t ammo_min_interval_ms = 650;    /* 相邻两发最小间隔(ms)：650 挡住一发产生两段掉速峰的重复计数（原 0 会把一发记成两发） */
 volatile uint16_t ammo_arm_blank_ms    = AMMO_ARM_BLANK_MS; /* 在线可调空转屏蔽(ms) */
 
 /* ---- 持久发弹记录（停机不清零，供事后核对「实际记到几发、每发间隔多少」） ---- */
@@ -241,6 +241,7 @@ static float           trig_smc_integ     = 0.0f; /* 复合滑模 PI+SMC 的积�
 
 /* ---- 射速在线指定（优先于 6 个宏） ---- */
 volatile float    trig_rps_override  = 0.0f;    /* 在线射速(发/秒)：>0 时优先用它代替宏；0=使用顶部 TRIGGER_RPS_* 宏 */
+volatile uint16_t trig_shot_hold_ms  = TRIGGER_SHOT_HOLD_MS; /* 打一发停多久(ms)：默认 1000 即打一发停一秒；0=连续不暂停 */
 
 /* ---- 拨盘控制器在线选择/调参（volatile，EmberProbe/TCL 可直接改 RAM 生效，无需重烧） ---- */
 volatile uint8_t  trig_ctrl_mode     = 6;             /* 0=增量 PID，1=ADRC，2=位置式 PI，3=滑模，4/5 测试用，6=位置环（默认：低速恒速射速位置控制） */
@@ -724,6 +725,16 @@ static void Ammo_TriggerStop(uint8_t reset_stall)
  * 掉速检测到发弹计数 +1 后，拨盘暂停 TRIGGER_SHOT_HOLD_MS 再继续。
  * 反馈用未滤波 speed_rpm，控制帧走 CAN2 0x1FF 第 3 槽。
  * ========================================================================== */
+/** @brief 拨盘电流指令统一限幅并下发（走 CAN2 0x1FF 第 3 槽） */
+static void Ammo_TriggerSendOut(int16_t out)
+{
+    float lo, hi;
+    Ammo_TriggerBounds(&lo, &hi);
+    if ((float)out > hi) out = (int16_t)hi;
+    if ((float)out < lo) out = (int16_t)lo;
+    DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, out, 0);
+}
+
 static void Ammo_TriggerUpdate(uint8_t ammo_status)
 {
     int16_t    out = 0;
@@ -750,15 +761,30 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
         return;
     }
 
-    /* 掉速检测判定打出一发（ammo_drop_count +1）-> 暂停拨盘 TRIGGER_SHOT_HOLD_MS */
-    if (ammo_drop_count != trigger_shot_seen)
+    /* 打一发停 N 秒(trig_shot_hold_ms)：只有当前不在暂停中时才响应新发弹计数，保证停满设定时间不被残余掉速续期 */
+    if ((int32_t)(now - trigger_hold_until) >= 0)
     {
-        trigger_shot_seen  = ammo_drop_count;
-        trigger_hold_until = now + pdMS_TO_TICKS(TRIGGER_SHOT_HOLD_MS);
+        if (trig_shot_hold_ms > 0u && ammo_drop_count != trigger_shot_seen)
+        {
+            trigger_shot_seen  = ammo_drop_count;
+            trigger_hold_until = now + pdMS_TO_TICKS(trig_shot_hold_ms);
+        }
     }
     if ((int32_t)(now - trigger_hold_until) < 0)
     {
-        Ammo_TriggerStop(1);
+        /* 暂停期间：位置环模式冻结位置参考做原地保持(顶住弹链回推)，其它模式停机断电 */
+        trigger_shot_seen = ammo_drop_count;
+        if (trig_ctrl_mode == 6u)
+        {
+            const float rpm_hold = trig_fdb_use_raw
+                                   ? (float)data_motor.Trigger_motor_measure.speed_rpm
+                                   : data_motor.Trigger_motor_measure.speed_lp;
+            Ammo_TriggerSendOut(Ammo_TriggerCalc(rpm_hold, 0.0f));  /* target=0 -> 参考位置不前进 */
+        }
+        else
+        {
+            Ammo_TriggerStop(0);
+        }
         return;
     }
 
@@ -841,14 +867,8 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
             break;
     }
 
-    /* 0x1FF 第 3 槽对应拨盘（反馈 0x207），其余槽填 0；最终受在线输出上下限 trig_out_lo/trig_out_hi 约束(支持单向推力) */
-    {
-        float lo, hi;
-        Ammo_TriggerBounds(&lo, &hi);
-        if ((float)out > hi) out = (int16_t)hi;
-        if ((float)out < lo) out = (int16_t)lo;
-    }
-    DJ_124_ctrl(&hcan2, 0x1FF, 0, 0, (int16_t)out, 0);
+    /* 0x1FF 第 3 槽对应拨盘（反馈 0x207），其余槽填 0；统一走限幅下发 */
+    Ammo_TriggerSendOut(out);
 }
 
 /* ==========================================================================
