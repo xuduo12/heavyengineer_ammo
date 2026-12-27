@@ -5,7 +5,6 @@
 #include "Link.h"
 extern data_motor_t data_motor;
 extern volatile uint32_t gimbal_fb_cnt[3];   /* Gimbal.c 的达妙反馈计数（上电等待反馈用） */
-extern volatile int32_t  trigger_pos_counts; /* Ammo.c 的拨盘多圈累计位置（编码器格），在本文件 ISR 里累加 */
 extern data_g2c_gimbal_t data_g2c_gimbal;
 extern data_g2c_chassis_t data_g2c_chassis;
 extern data_c2g_gimbal_t data_c2g_gimbal;
@@ -41,21 +40,7 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
         switch (rx_header.StdId)
         {
             /* 拨盘电机: 反馈 0x207, 控制帧走 CAN2 的 0x1FF 第 3 槽 */
-            case 0x207:
-            {
-                DJ_motor_fbdata(&data_motor.Trigger_motor_measure, rx_data);
-                /* 在 1kHz CAN 中断里做差分解卷绕累计位置：单拍增量远小于半圈 4096，避免任务周期抖动造成位置丢圈 */
-                static uint16_t trig_last_ecd = 0;
-                static uint8_t  trig_ecd_init = 0;
-                uint16_t ecd_now = data_motor.Trigger_motor_measure.ecd;
-                if (!trig_ecd_init) { trig_last_ecd = ecd_now; trig_ecd_init = 1; }
-                int32_t d_ecd = (int32_t)ecd_now - (int32_t)trig_last_ecd;
-                if (d_ecd > 4096)        d_ecd -= 8192;
-                else if (d_ecd < -4096)  d_ecd += 8192;
-                trigger_pos_counts += d_ecd;
-                trig_last_ecd = ecd_now;
-            }
-            break;
+            case 0x207: DJ_motor_fbdata(&data_motor.Trigger_motor_measure, rx_data); break;
             case 0x11: DM_motor_fbdata(&data_motor.Pit_motor_measure[0], rx_data); gimbal_fb_cnt[0]++; break;
             case 0x12: DM_motor_fbdata(&data_motor.Pit_motor_measure[1], rx_data); gimbal_fb_cnt[1]++; break;
             case 0x13: DM_motor_fbdata(&data_motor.Pit_motor_measure[2], rx_data); gimbal_fb_cnt[2]++; break;
