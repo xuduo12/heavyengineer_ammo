@@ -256,7 +256,7 @@ volatile float    trig_pi_ki        = 0.02f;     /* 位置式 PI 每拍积分增
 volatile float    trig_pi_imax      = 3000.0f;   /* 积分项贡献电流上限 */
 volatile float    trig_out_max_cmd  = 8000.0f;   /* 拨盘内部限幅参考（供 PID/ADRC 内部限幅使用） */
 volatile float    trig_out_lo       = -16000.0f; /* 电流指令下限(拨弹最大推力)：默认 -16000 保证推弹瞬间力矩充足(原 -8000 推弹力不够) */
-volatile float    trig_out_hi       = -300.0f;   /* 电流指令上限(准单向推力): 只允许 <=-300 之外极小的反向电流(-300~0)，避免反向大电流把电机往回拽造成抖动 */
+volatile float    trig_out_hi       = 3000.0f;   /* 电流指令上限(反向刹车最大值)：+3000 允许位置环在空转超速时适度刹车稳住每齿间隔(设 -300 则一直在推、从不刹车，导致发射间隔不均) */
 
 /* ---- 复合滑模(mode=3: PI + 边界层tanh滑模项) 参数，及通用电流抖动 dither（默认关闭） ---- */
 volatile float    trig_smc_kp       = 3.0f;     /* 比例项增益（电流/rpm） */
@@ -272,7 +272,7 @@ volatile float    trig_ff_kp        = 1.0f;     /* mode 5 比例反馈增益（�
 /* ---- 位置环(mode=6) 参数：位置斜坡参考 + 位置PID（Kp 电流/圈、Ki 电流/(圈·s)、Kd 电流/rpm） ---- */
 volatile float    trig_pos_kp       = 3000.0f;  /* 位置比例增益（电流/圈误差）：3000，位置一落后更快加推力(原 2000 推弹偏弱) */
 volatile float    trig_pos_ki       = 8000.0f;  /* 位置积分增益（电流/(圈误差·秒)）：实测稳定值 8000 */
-volatile float    trig_pos_kd       = 20.0f;    /* 速度阻尼（电流/rpm 速度误差）：实测稳定值 20 */
+volatile float    trig_pos_kd       = 35.0f;    /* 速度阻尼（电流/rpm 速度误差）：35 增强超速抑制，让拨弹更匀速、每发间隔更接近设定射速 */
 volatile float    trig_pos_imax     = 8000.0f;  /* 位置积分项电流上限：8000 让积分能蓄到足够推力把弹顶进摩擦轮(原 4000 太小) */
 volatile float    trig_pos_err_rev  = 0.0f;     /* 观察量：当前位置误差（圈） */
 volatile float    trig_step_move_ms = 300.0f;   /* 步进模式(mode 7)：每齿移动时间(ms)，其余时间停住保持位置 */
