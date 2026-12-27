@@ -202,7 +202,7 @@ volatile float         trig_kd = TRIGGER_PID_KD;  /* 在线可调：拨盘速度
 static TickType_t      trigger_hold_until = 0;    /* 打出一发后的拨盘暂停截止时刻 */
 
 /* ---- 拨盘控制器在线选择/调参（volatile，EmberProbe/TCL 可直接改 RAM 生效，无需重烧） ---- */
-volatile uint8_t  trig_ctrl_mode     = 0;             /* 0=增量 PID（现状），1=ADRC */
+volatile uint8_t  trig_ctrl_mode     = 0;             /* 0=增量 PID（现状），1=ADRC，2=位置式 PI */
 volatile uint8_t  trig_fdb_use_raw   = 0;             /* 0=反馈用 speed_lp（现状），1=用未滤波 speed_rpm */
 volatile float    trig_adrc_w0       = TRIG_ADRC_W0;
 volatile float    trig_adrc_wc       = TRIG_ADRC_WC;
@@ -215,6 +215,12 @@ volatile uint8_t  trig_stall_en     = 1;                        /* 1=开启卡�
 volatile float    trig_stall_rpm    = (float)TRIGGER_STALL_RPM; /* 判定“转不动”的转速门限(rpm)，高于此值算转不动 */
 volatile uint16_t trig_wait_ms      = TRIGGER_WAIT_TICKS * AMMO_PERIOD_MS;  /* 进 SHOOT 后多久开始判卡弹(ms) */
 volatile uint16_t trig_back_ms      = TRIGGER_BACK_TICKS * AMMO_PERIOD_MS;  /* 每次退弹持续(ms) */
+
+/* ---- 位置式 PI(mode=2) 参数与统一电流指令上限（默认 15000 与原限幅一致，减小可压粘滑摆幅） ---- */
+volatile float    trig_pi_kp        = 6.0f;      /* 位置式 PI 比例增益：1 rpm 误差给多少电流指令 */
+volatile float    trig_pi_ki        = 0.02f;     /* 位置式 PI 每拍积分增量系数（2ms 周期） */
+volatile float    trig_pi_imax      = 3000.0f;   /* 积分项贡献电流上限 */
+volatile float    trig_out_max_cmd  = 15000.0f;  /* 拨盘电流指令总上限（mode 2 及 PI 内用；mode 0 的 max_out 仍为宏值） */
 
 /* ==========================================================================
  * 主任务（每 2ms 执行一次）
@@ -378,18 +384,42 @@ void Ammo_Task(void const * argument)
     }
 }
 
-/** @brief 拨盘两个速度环控制器一起清零（切状态/切算法/停机时调用，防上一段输出残留） */
+/** @brief 拨盘速度环控制器一起清零（切状态/切算法/停机时调用，防上一段输出残留） */
 static void Ammo_TriggerResetCtrl(void)
 {
     PID_clear(&trigger_pid);
     ADRC_Reset(&trigger_adrc);
+    trig_pi_integ = 0.0f;
 }
 
-/** @brief 拨盘速度环统一入口：按 trig_ctrl_mode 选 PID 或 ADRC；切换算法时清两边状态避免突跳 */
+/** @brief 位置式 PI（带积分限幅抗饱和），供粘滑负载使用：堵转时立即给出足够电流，不需要靠增量慢慢攒 */
+static float Ammo_TriggerPI(float e)
+{
+    float kp = trig_pi_kp, ki = trig_pi_ki;
+    float integ = trig_pi_integ + ki * e;              /* 每 2ms 累加一次 */
+    float out;
+    float integ_lim = trig_pi_imax;                    /* 积分项限幅，直接限积分贡献的电流 */
+    if (integ > integ_lim) integ = integ_lim;
+    if (integ < -integ_lim) integ = -integ_lim;
+    out = kp * e + integ;
+    /* 输出饱和时回退积分（条件积分），避免退饱和后过冲 */
+    if ((out > trig_out_max_cmd && integ * e > 0.0f) ||
+        (out < -trig_out_max_cmd && integ * e > 0.0f))
+    {
+        integ = trig_pi_integ;                         /* 保持上一拍积分 */
+    }
+    trig_pi_integ = integ;
+    out = kp * e + integ;
+    if (out > trig_out_max_cmd) out = trig_out_max_cmd;
+    if (out < -trig_out_max_cmd) out = -trig_out_max_cmd;
+    return out;
+}
+
+/** @brief 拨盘速度环统一入口：按 trig_ctrl_mode 选控制器；切换算法时清状态避免突跳 */
 static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
 {
     static uint8_t last_mode = 0xFF;
-    uint8_t mode = (trig_ctrl_mode == 1u) ? 1u : 0u;
+    uint8_t mode = trig_ctrl_mode;
 
     if (mode != last_mode)
     {
@@ -405,6 +435,11 @@ static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
         trigger_adrc.td_r = (trig_adrc_r > 0.0f) ? trig_adrc_r : 1.0f;
         ADRC_SetOutMax(&trigger_adrc, trig_adrc_out_max);
         return (int16_t)ADRC_Calc(&trigger_adrc, fdb_rpm, target_rpm, 0);
+    }
+
+    if (mode == 2u)
+    {
+        return (int16_t)Ammo_TriggerPI(target_rpm - fdb_rpm);
     }
 
     trigger_pid.Kp = trig_kp;
