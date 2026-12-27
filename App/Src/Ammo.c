@@ -231,6 +231,9 @@ volatile float    trig_smc_ks       = 2000.0f;  /* 滑模切换幅值 Ks：最�
 volatile float    trig_smc_phi      = 100.0f;   /* 边界层宽度(rpm)：越小越接近理想滑模，越小越容易抖振 */
 volatile float    trig_dither_amp   = 0.0f;     /* 电流抖动幅值（0=关闭，默认 0） */
 volatile float    trig_dither_hz    = 30.0f;    /* 电流抖动频率(Hz) */
+volatile float    trig_open_cur     = -3000.0f; /* mode 4 开环恒流值（电流指令，负=拨弹方向） */
+volatile float    trig_ff_cur       = -3000.0f; /* mode 5 前馈电流（默认给维持拨弹方向的基本推力） */
+volatile float    trig_ff_kp        = 1.0f;     /* mode 5 比例反馈增益（电流/rpm） */
 
 /* ==========================================================================
  * 主任务（每 2ms 执行一次）
@@ -476,7 +479,16 @@ static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
     }
 
     int16_t out;
-    if (mode == 2u)
+    if (mode == 4u)
+    {
+        out = (int16_t)trig_open_cur;            /* 纯开环恒流诊断（target/fdb 不参与） */
+    }
+    else if (mode == 5u)
+    {
+        float e = target_rpm - fdb_rpm;
+        out = (int16_t)(trig_ff_cur + trig_ff_kp * e);   /* 前馈电流 + 比例（无积分，避免堵转憋积分） */
+    }
+    else if (mode == 2u)
     {
         out = (int16_t)Ammo_TriggerPI(target_rpm - fdb_rpm);
     }
