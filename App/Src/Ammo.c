@@ -93,7 +93,7 @@
 #define AMMO_TICK_DIV         2          /* 1ms 基准分频：每 2 拍执行一次 */
 #define SHOOT_FLAG_HOLD_MS    4500       /* 打出一发后 shoot_flag 保持 0 的时间（ms） */
 #define MOTOR_FLT_FS_HZ       1000.0f    /* 转速滤波采样率（Hz），与 CAN 反馈频率 1kHz 一致 */
-#define AMMO_ARM_BLANK_MS     4500       /* 进入发射后的空转屏蔽(ms)：默认 4.5s（拨盘延时启动 4s 后再留 0.5s），原 6s 会把拨盘前 2s 推的弹漏掉；可在线改 ammo_arm_blank_ms */
+#define AMMO_ARM_BLANK_MS     3900       /* 进入发射后的空转屏蔽(ms)：原 4.5s 晚于拨盘延时启动 4s，会把第一发掉速挡掉(导致漏记+兜底多顶半齿→双发)；改 3900 在拨盘允许启动前开检测 */
 #define AMMO_DETECT_MOTOR     3          /* 发弹检测用哪一路下标：3 = ammo1up(0x204) 一级上轮 */
 #define AMMO_MOTOR_NUM        6          /* 摩擦轮总数量 */
 
@@ -160,6 +160,9 @@ volatile uint32_t ammo_shot_total   = 0;         /* 累计检测到的发弹数�
 volatile uint32_t ammo_shot_tick_log[32];        /* 最近 32 发触发时刻(ms) 环形日志 */
 volatile float    ammo_shot_dip_log[32];         /* 对应每发触发时的掉幅(rpm) */
 volatile uint16_t ammo_shot_log_idx = 0;         /* 日志写入下标（每次 +1，读取时按下标 %32 或 &31 取） */
+
+/* ---- 最新一拍取走的掉幅峰值快照（供门控直接用原始掉速判定「弹已进轮」，不依赖计数屏蔽） ---- */
+static float      ammo_dip_now[AMMO_MOTOR_NUM] = {0};
 
 /* ---- 调试观察量 ---- */
 volatile float      ammo_dbg_dip  = 0.0f;    /* 最近一次触发时的掉幅(rpm) */
@@ -783,6 +786,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
         static TickType_t push_start_ms  = 0;
         static double   push_start_pos   = 0.0;
         static uint16_t shot_drop_base   = 0;
+        static uint8_t  push_drop_seen   = 0;   /* 推弹期间摩擦轮3号轮出现过 > ammo_dip_trig_rpm 的掉速（原始信号，不受计数屏蔽影响） */
         const float one_tooth_motor_rev  = TRIGGER_GEAR_RATIO / (float)TRIGGER_TEETH_NUM;  /* 3591/187/6 ≈ 3.2005 电机圈 = 拨盘 60° = 1 齿 */
 
         /* 启动门控：只有【不在推弹中】时才检查 fire==1 与冷却 1.5s；一旦启动就锁存把这一齿推完。
@@ -803,15 +807,18 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
             push_start_ms   = now;
             push_start_pos  = trig_pos_rev_d;
             shot_drop_base  = ammo_drop_count;
+            push_drop_seen  = 0;
         }
 
+        if (ammo_dip_now[AMMO_DETECT_MOTOR] > ammo_dip_trig_rpm) push_drop_seen = 1; /* 原始掉速超过门限=弹已进轮 */
         float pushed_rev = (float)(push_start_pos - trig_pos_rev_d);   /* 拨弹方向为负，转正得已走电机圈数 */
-        uint8_t got_drop = (ammo_drop_count != shot_drop_base);         /* 摩擦轮3号轮掉速检测=弹确实打出去了 */
+        uint8_t got_drop = push_drop_seen || (ammo_drop_count != shot_drop_base); /* 摩擦轮3号轮掉速=弹确实打出去了 */
         uint8_t shot_done = 0;
         /* 收尾必须同时满足：①拨盘走满一齿(约3.2005电机圈) ②摩擦轮掉速确认已射出。
-         * 只走满位置但没掉速(实测有齿口卡滞、弹没进轮) -> 继续往前顶，直到掉速或最多多顶半齿兜底，避免「到轮口停住留残弹」。 */
+         * 掉速用原始信号(push_drop_seen)直接判，不受空转屏蔽/最小间隔/重武装逻辑影响，避免漏记后多顶。
+         * 走满一齿但没掉速 -> 继续往前顶，最多多顶 1/4 齿兜底(原半齿会把下一发预推半程→双发)。 */
         if (got_drop && pushed_rev >= one_tooth_motor_rev) shot_done = 1;
-        if (pushed_rev >= one_tooth_motor_rev * 1.5f) shot_done = 1;    /* 多顶半齿仍无掉速的安全兜底，防连推两发 */
+        if (pushed_rev >= one_tooth_motor_rev * 1.25f) shot_done = 1;   /* 多顶 1/4 齿仍无掉速的安全兜底，防预推下一发 */
         if ((uint32_t)(now - push_start_ms) >= (uint32_t)trig_shot_max_push_ms) shot_done = 1; /* 超时兜底收尾 */
 
         if (shot_done)
@@ -1027,6 +1034,7 @@ static void Ammo_TakeDipPeak(float dip[AMMO_MOTOR_NUM])
     {
         dip[i] = data_motor.Ammo_motor_measure[i].speed_dip_peak;
         data_motor.Ammo_motor_measure[i].speed_dip_peak = 0.0f;
+        ammo_dip_now[i] = dip[i];
     }
 }
 
