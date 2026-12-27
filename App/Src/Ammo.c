@@ -237,6 +237,8 @@ void Ammo_Task(void const * argument)
 
     /* 拨盘速度环初始化 */
     PID_init(&trigger_pid, PID_DELTA, trigger_pid_param, TRIGGER_PID_MAX_OUT, TRIGGER_PID_MAX_IOUT);
+    ADRC_Init(&trigger_adrc, ADRC_VEL, TRIG_ADRC_W0, TRIG_ADRC_WC, TRIG_ADRC_B0,
+              TRIG_ADRC_R, TRIG_ADRC_H, TRIG_ADRC_OUT_MAX);
 
     static uint8_t last_ammo_state = 0xFF;   /* 上一拍的发射状态（初始 0xFF 确保首拍触发一次状态变化处理） */
     static float   last_lp_fc      = -1.0f;  /* 上一拍的低通截止频率（检测在线改参用） */
@@ -370,10 +372,45 @@ void Ammo_Task(void const * argument)
     }
 }
 
+/** @brief 拨盘两个速度环控制器一起清零（切状态/切算法/停机时调用，防上一段输出残留） */
+static void Ammo_TriggerResetCtrl(void)
+{
+    PID_clear(&trigger_pid);
+    ADRC_Reset(&trigger_adrc);
+}
+
+/** @brief 拨盘速度环统一入口：按 trig_ctrl_mode 选 PID 或 ADRC；切换算法时清两边状态避免突跳 */
+static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
+{
+    static uint8_t last_mode = 0xFF;
+    uint8_t mode = (trig_ctrl_mode == 1u) ? 1u : 0u;
+
+    if (mode != last_mode)
+    {
+        Ammo_TriggerResetCtrl();
+        last_mode = mode;
+    }
+
+    if (mode == 1u)
+    {
+        ADRC_SetESOBandwidth(&trigger_adrc, trig_adrc_w0);
+        ADRC_SetControllerBandwidth(&trigger_adrc, trig_adrc_wc);
+        ADRC_SetB0(&trigger_adrc, trig_adrc_b0);
+        trigger_adrc.td_r = (trig_adrc_r > 0.0f) ? trig_adrc_r : 1.0f;
+        ADRC_SetOutMax(&trigger_adrc, trig_adrc_out_max);
+        return (int16_t)ADRC_Calc(&trigger_adrc, fdb_rpm, target_rpm, 0);
+    }
+
+    trigger_pid.Kp = trig_kp;
+    trigger_pid.Ki = trig_ki;
+    trigger_pid.Kd = trig_kd;
+    return (int16_t)PID_calc(&trigger_pid, fdb_rpm, target_rpm);
+}
+
 /** @brief 拨盘停机复位并下发全零帧（reset_stall=1 时连卡弹计数一起清零） */
 static void Ammo_TriggerStop(uint8_t reset_stall)
 {
-    PID_clear(&trigger_pid);
+    Ammo_TriggerResetCtrl();
     trigger_state   = TRIGGER_IDLE;
     trigger_ticks   = 0;
     trigger_stall_n = 0;
@@ -416,27 +453,26 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
         return;
     }
 
-    const float rpm = data_motor.Trigger_motor_measure.speed_lp;  /* 用滤波后转速作反馈，与摩擦轮一致 */
-    trigger_pid.Kp = trig_kp;   /* 每拍同步在线参数 */
-    trigger_pid.Ki = trig_ki;
-    trigger_pid.Kd = trig_kd;
+    /* 默认用 speed_lp 反馈（与摩擦轮一致），trig_fdb_use_raw=1 可切未滤波 speed_rpm 做对比 */
+    const float rpm = trig_fdb_use_raw
+                      ? (float)data_motor.Trigger_motor_measure.speed_rpm
+                      : data_motor.Trigger_motor_measure.speed_lp;
 
     switch (trigger_state)
     {
         /* 停转态：只要处于发射状态，下一拍立即转入 SHOOT */
         case TRIGGER_IDLE:
-            PID_clear(&trigger_pid);
+            Ammo_TriggerResetCtrl();
             out = 0;
             trigger_ticks     = 0;
             trigger_stall_n   = 0;
             trigger_stall_cnt = 0;
-            PID_clear(&trigger_pid);
             trigger_state = TRIGGER_SHOOT;
             break;
 
         /* 正常拨弹：目标转速取顶部宏 TRIGGER_SHOOT_RPM */
         case TRIGGER_SHOOT:
-            out = (int16_t)PID_calc(&trigger_pid, rpm, (float)TRIGGER_SHOOT_RPM);
+            out = Ammo_TriggerCalc(rpm, (float)TRIGGER_SHOOT_RPM);
             trigger_ticks++;
 
             /* 刚起转 WAIT 时间内不判卡弹，避免启动加速段误判 */
@@ -450,7 +486,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
                     {
                         trigger_ticks   = 0;
                         trigger_stall_n = 0;
-                        PID_clear(&trigger_pid);          /* 清增量和，防反向积分带入退弹 */
+                        Ammo_TriggerResetCtrl();         /* 清控制器状态，防反向输出带入退弹 */
                         trigger_state   = TRIGGER_BACK;   /* 确认卡弹 -> 进退弹 */
                     }
                 }
@@ -463,7 +499,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
 
         /* 退弹倒转：目标转速取顶部宏 TRIGGER_BACK_RPM，转够时间就回 SHOOT */
         case TRIGGER_BACK:
-            out = (int16_t)PID_calc(&trigger_pid, rpm, (float)TRIGGER_BACK_RPM);
+            out = Ammo_TriggerCalc(rpm, (float)TRIGGER_BACK_RPM);
             trigger_ticks++;
 
             if (trigger_ticks >= TRIGGER_BACK_TICKS)
@@ -480,7 +516,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
                 }
                 else
                 {
-                    PID_clear(&trigger_pid);          /* 清增量和，防退弹反向积分带入拨弹 */
+                    Ammo_TriggerResetCtrl();          /* 清控制器状态，防退弹反向输出带入拨弹 */
                     trigger_state = TRIGGER_SHOOT;
                 }
             }
