@@ -123,7 +123,7 @@
 #define TRIGGER_STALL_MAX     3                       /* 连续卡弹退弹 3 次后停车保护 */
 #define TRIGGER_SHOT_HOLD_MS  1500                    /* 打一发后停顿间隔(ms)：默认 1500，满 1.5 秒才允许打下一发（在线变量 trig_shot_hold_ms 同步） */
 #define TRIGGER_FIRE_GATE_EN  1                       /* 1=按视觉 fire 门控拨弹（fire==1 且距上一发>=1.5s 才推一发）；0=恢复旧的连续拨弹逻辑 */
-#define TRIG_SHOT_MAX_PUSH_MS 800                     /* 单发最长推进时间(ms)兜底：掉速计数与一齿位置都未到位时强制收尾 */
+#define TRIG_SHOT_MAX_PUSH_MS 650                     /* 单发最长推进时间(ms)兜底：必须 < 掉速漏检时下一发等待窗口，防超时收尾没推到位产生「预制轮」残留卡下一发。正常一齿~0.33s，650ms 已留一倍余量 */
 #define TRIG_FIRE_PUSH_RPM   (-1000.0f)                /* 门控单发推进目标转速(电机轴rpm)：-500->-800 提速，一齿3.2圈约0.24s推完即停，仍留足力气 */
 
 /* 摩擦轮数组：由顶部速度/方向宏填进来，顺序严格对应下标 [0]~[5]（不要调换顺序） */
