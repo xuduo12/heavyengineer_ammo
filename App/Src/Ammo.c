@@ -39,6 +39,7 @@
 #include "Gimbal.h"      /* GIMBAL_RC（status_ammo / status_gimbal） */
 #include "math.h"
 #include "UART_miniPC.h"   /* data_miniPC_aim.fire / miniPC_target_online */
+#include "can.h"
 
 /* ==========================================================================
  * 一、机械参数（一般不改）

@@ -13,6 +13,7 @@
 #include "UART_miniPC.h"
 #include "CAN_receive.h"
 #include "remote_control.h"
+#include <math.h>
 
 /* ==========================================================================
  * 机械限位与目标位置（弧度）
@@ -54,6 +55,7 @@
 
 extern data_motor_t data_motor;
 extern data_rc_t    data_rc;
+extern CAN_HandleTypeDef hcan2;
 
 gimbal_mode_e gimbal_mode = GIMBAL_MODE_ZERO;
 volatile uint32_t gimbal_fb_cnt[3] = {0, 0, 0};  /* 0x1/0x2/0x3 达妙反馈帧计数（CAN 中断累加） */

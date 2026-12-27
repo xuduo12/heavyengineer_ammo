@@ -8,6 +8,7 @@
 #include "referee.h"
 
 data_rc_t data_rc;   /* DT7 遥控器数据（摇杆积分、档位状态），Gimbal/Ammo 都读它 */
+extern VT13_data_rc_t VT13_data_rc;   /* VT13 图传遥控数据（VT13_rc_ctrl.c 定义，这里每周期刷新） */
 
 /* 任务周期: 1ms 基准，每 5 拍执行一次(200Hz) */
 #define DATA_TICK_DIV   5
