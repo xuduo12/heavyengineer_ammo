@@ -11,7 +11,7 @@
   *   摩擦轮起转；TRIGGER_DELAY_START_MS 内拨盘不动，之后按射速推进并在每打一发后停 trig_shot_hold_ms。
   * 发弹检测：CAN 中断算"滤波转速 - 原始转速"的掉幅峰值，本任务每拍读取；
   *   掉幅 > ammo_dip_trig_rpm 记一发，回落到 rearm 以下并安静 ammo_rearm_quiet_ms 后才允许下一发计数。
-  * 打一发停一秒：每检测到发弹(ammo_drop_count+1)后拨盘停 trig_shot_hold_ms（默认 1000ms，0=连续不停）。
+  * 打一发停一秒：每检测到发弹(ammo_drop_count+1)后，状态机切 IDLE 发全零电流停 trig_shot_hold_ms（默认 1000ms，0=连续不停）。
   * 拨盘控制：默认 mode=6 位置环（参考位置按射速推进，位置 P+I + 速度阻尼 Kd），电流上下限 trig_out_lo/hi
   *   默认 -16000/-300（准单向推力：推弹电流上限给到 16000 保证力矩，反向只允许微小电流避免拽回抖动）。
   *   其它可选模式（trig_ctrl_mode 在线切换）：0=增量PID 1=ADRC 2=位置PI 3=滑模 5=前馈+比例 7=S曲线按齿步进。
@@ -772,19 +772,9 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
     }
     if ((int32_t)(now - trigger_hold_until) < 0)
     {
-        /* 暂停期间：位置环模式冻结位置参考做原地保持(顶住弹链回推)，其它模式停机断电 */
+        /* 暂停期间：直接切到 IDLE 状态发全零电流(彻底停住撒手，不保持力矩也不反向拽，防止把下一发顶出形成双发) */
         trigger_shot_seen = ammo_drop_count;
-        if (trig_ctrl_mode == 6u)
-        {
-            const float rpm_hold = trig_fdb_use_raw
-                                   ? (float)data_motor.Trigger_motor_measure.speed_rpm
-                                   : data_motor.Trigger_motor_measure.speed_lp;
-            Ammo_TriggerSendOut(Ammo_TriggerCalc(rpm_hold, 0.0f));  /* target=0 -> 参考位置不前进 */
-        }
-        else
-        {
-            Ammo_TriggerStop(0);
-        }
+        Ammo_TriggerStop(0);   /* 内部已置 trigger_state = TRIGGER_IDLE 并下发全零电流帧 */
         return;
     }
 
