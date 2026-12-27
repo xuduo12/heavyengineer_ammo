@@ -89,7 +89,7 @@ static const float ammo_set_sign[AMMO_MOTOR_NUM] = {
 #define WHEEL_SPINUP_MS        4000     /* 进发射档后摩擦轮先空转多久(ms)，之后拨盘才允许转 */
 #define SHOT_INTERVAL_MS       1500     /* 两发最小间隔(ms)：收尾后要停这么久才允许下一发 */
 #define PUSH_MAX_MS            1200     /* 单发最长推进时间(ms)，超时强制收尾 */
-#define PUSH_RPM               (-1000.0f) /* 推弹目标转速(电机 rpm，负=拨弹方向) */
+#define PUSH_RPM               (-1500.0f) /* 推弹目标转速(电机 rpm，负=拨弹方向)：一齿约 128ms，落在视觉 fire 脉冲内 */
 #define SHOT_BLANK_MS          3900     /* 进发射档后多久内不数发弹(ms)：须早于 WHEEL_SPINUP_MS，否则第一发掉速被挡掉会多顶 */
 #define SHOT_DETECT_INDEX      3        /* 用哪一路摩擦轮做发弹检测：3 = 一级上轮 */
 #define MOTOR_FLT_FS_HZ        1000.0f  /* 转速滤波采样率(Hz)，与 CAN 反馈 1kHz 一致 */
