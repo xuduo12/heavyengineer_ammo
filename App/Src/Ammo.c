@@ -13,7 +13,7 @@
   *   掉幅 > ammo_dip_trig_rpm 记一发，回落到 rearm 以下并安静 ammo_rearm_quiet_ms 后才允许下一发计数。
   * 单发间隔：计数 +1 后暂停拨盘的时间由 TRIGGER_SHOT_HOLD_MS 决定（当前默认 0 = 不暂停，按设定射速连续拨弹）。
   * 拨盘控制：默认 mode=6 位置环（参考位置按射速推进，位置 P+I + 速度阻尼 Kd），电流上下限 trig_out_lo/hi
-  *   默认 -8000/-300（准单向推力：只给拨弹方向推力、不反向猛拽电机，实测抑制粘滑抖动最好）。
+  *   默认 -16000/-300（准单向推力：推弹电流上限给到 16000 保证力矩，反向只允许微小电流避免拽回抖动）。
   *   其它可选模式（trig_ctrl_mode 在线切换）：0=增量PID 1=ADRC 2=位置PI 3=滑模 5=前馈+比例 7=S曲线按齿步进。
   * 转速补偿：每发把设定值加 ammo_comp_step，超窗口无弹则清零。
   */
@@ -255,7 +255,7 @@ volatile float    trig_pi_kp        = 6.0f;      /* 位置式 PI 比例增益：
 volatile float    trig_pi_ki        = 0.02f;     /* 位置式 PI 每拍积分增量系数（2ms 周期） */
 volatile float    trig_pi_imax      = 3000.0f;   /* 积分项贡献电流上限 */
 volatile float    trig_out_max_cmd  = 8000.0f;   /* 拨盘内部限幅参考（供 PID/ADRC 内部限幅使用） */
-volatile float    trig_out_lo       = -8000.0f;  /* 电流指令下限（默认 -8000 = 只允许拨弹方向的幅值范围）；单向推力时设 hi=0 */
+volatile float    trig_out_lo       = -16000.0f; /* 电流指令下限(拨弹最大推力)：默认 -16000 保证推弹瞬间力矩充足(原 -8000 推弹力不够) */
 volatile float    trig_out_hi       = -300.0f;   /* 电流指令上限(准单向推力): 只允许 <=-300 之外极小的反向电流(-300~0)，避免反向大电流把电机往回拽造成抖动 */
 
 /* ---- 复合滑模(mode=3: PI + 边界层tanh滑模项) 参数，及通用电流抖动 dither（默认关闭） ---- */
@@ -270,10 +270,10 @@ volatile float    trig_ff_cur       = -3000.0f; /* mode 5 前馈电流（默认�
 volatile float    trig_ff_kp        = 1.0f;     /* mode 5 比例反馈增益（电流/rpm） */
 
 /* ---- 位置环(mode=6) 参数：位置斜坡参考 + 位置PID（Kp 电流/圈、Ki 电流/(圈·s)、Kd 电流/rpm） ---- */
-volatile float    trig_pos_kp       = 2000.0f;  /* 位置比例增益（电流指令/圈误差）：实测稳定值 2000 */
+volatile float    trig_pos_kp       = 3000.0f;  /* 位置比例增益（电流/圈误差）：3000，位置一落后更快加推力(原 2000 推弹偏弱) */
 volatile float    trig_pos_ki       = 8000.0f;  /* 位置积分增益（电流/(圈误差·秒)）：实测稳定值 8000 */
 volatile float    trig_pos_kd       = 20.0f;    /* 速度阻尼（电流/rpm 速度误差）：实测稳定值 20 */
-volatile float    trig_pos_imax     = 4000.0f;  /* 位置积分项电流上限 */
+volatile float    trig_pos_imax     = 8000.0f;  /* 位置积分项电流上限：8000 让积分能蓄到足够推力把弹顶进摩擦轮(原 4000 太小) */
 volatile float    trig_pos_err_rev  = 0.0f;     /* 观察量：当前位置误差（圈） */
 volatile float    trig_step_move_ms = 300.0f;   /* 步进模式(mode 7)：每齿移动时间(ms)，其余时间停住保持位置 */
 volatile uint16_t trig_step_count   = 0;        /* 观察量：已累计步进的齿数 */
