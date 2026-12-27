@@ -271,9 +271,17 @@ volatile float    trig_pos_kd       = 20.0f;    /* 速度阻尼（电流/rpm 速
 volatile float    trig_pos_imax     = 4000.0f;  /* 位置积分项电流上限 */
 volatile float    trig_pos_cpr      = 8192.0f;  /* 编码器每圈格数（用于参考位置与位置误差换算） */
 volatile float    trig_pos_err_rev  = 0.0f;     /* 观察量：当前位置误差（圈） */
+volatile float    trig_step_move_ms = 300.0f;   /* 步进模式(mode 7)：每齿移动时间(ms)，其余时间停住保持位置 */
+volatile uint16_t trig_step_count   = 0;        /* 观察量：已累计步进的齿数 */
 volatile float    trig_pos_rev_now  = 0.0f;     /* 观察量：拨盘多圈累计位置(圈)，由 speed_rpm 积分得到 */
 static   double   trig_pos_ref_rev  = 0.0;     /* 位置参考(圈, double)，按目标速度斜坡推进 */
 static   double   trig_pos_rev_d    = 0.0;     /* 多圈累计位置(圈, double)，转速积分 */
+/* 步进模式状态 */
+static   double   trig_step_from    = 0.0;     /* 本次移动起点位置参考(圈) */
+static   double   trig_step_to      = 0.0;     /* 本次移动终点位置参考(圈) */
+static   uint32_t trig_step_t0_ms   = 0;       /* 本次移动开始时刻(ms) */
+static   uint32_t trig_step_next_ms = 0;       /* 下一次开始步进时刻(ms) */
+static   uint8_t  trig_step_phase   = 0;       /* 0=未初始化/等待起步 */
 static   uint8_t  trig_pos_ref_valid = 0;
 static   float    trig_pos_iout     = 0.0f;     /* 位置环积分贡献的电流 */
 
@@ -448,6 +456,7 @@ static void Ammo_TriggerResetCtrl(void)
     trig_smc_integ   = 0.0f;
     trig_pos_iout    = 0.0f;
     trig_pos_ref_valid = 0;   /* 下次进入位置环时把参考位置对齐到当前位置，避免跳变 */
+    trig_step_phase  = 0;     /* 步进状态下次重新对齐当前位置，不补历史欠步 */
 }
 
 /** @brief 复合滑模 PI+SMC（边界层 tanh）：非线性有界推力，误差再大也不无限加力；滑模项保证对周期扰动的鲁棒性 */
@@ -530,7 +539,78 @@ static int16_t Ammo_TriggerCalc(float fdb_rpm, float target_rpm)
     }
 
     int16_t out;
-    if (mode == 6u)
+    if (mode == 7u)
+    {
+        /* ===== 按齿步进位置控制：每 1/射速 秒步进 1 齿，S 曲线(余弦)平滑到位后停住保持 ===== */
+        const float dt = (float)AMMO_PERIOD_MS * 0.001f;
+        float rps = (trig_rps_override > 0.0f) ? trig_rps_override : (float)TRIGGER_RPS_DEFAULT;
+        if (rps <= 0.05f) rps = 0.05f;
+        uint32_t period_ms = (uint32_t)(1000.0f / rps);      /* 每齿周期 = 1000/射速 */
+        if (period_ms < 200u) period_ms = 200u;
+        uint32_t now_ms = HAL_GetTick();
+
+        if (trig_step_phase == 0u)
+        {
+            /* 从当前实际位置开始，不补欠账，立即准备第一齿 */
+            trig_step_from = trig_pos_rev_d;
+            trig_step_to   = trig_pos_rev_d;
+            trig_pos_ref_rev = trig_pos_rev_d;
+            trig_step_t0_ms  = now_ms;
+            trig_step_next_ms = now_ms + period_ms;
+            trig_step_phase  = 1u;
+        }
+        else if ((int32_t)(now_ms - trig_step_next_ms) >= 0)
+        {
+            /* 到点触发下一齿：步长 = 1 个齿 = (减速比/齿数) 个电机圈，方向取拨弹方向(负) */
+            float step_rev = (float)TRIGGER_GEAR_RATIO / (float)TRIGGER_TEETH_NUM;
+            trig_step_from = trig_step_to;
+            trig_step_to   = trig_step_from - (double)step_rev;   /* 负 = 正常拨弹方向 */
+            trig_step_t0_ms = now_ms;
+            trig_step_next_ms += period_ms;
+            if ((int32_t)(now_ms - trig_step_next_ms) >= 0)
+                trig_step_next_ms = now_ms + period_ms;           /* 落后太多直接重新对齐时间 */
+            trig_step_count++;
+        }
+
+        float move_ms = trig_step_move_ms;
+        if (move_ms < 30.0f) move_ms = 30.0f;
+        if (move_ms > (float)period_ms) move_ms = (float)period_ms;
+        float el_ms = (float)(uint32_t)(now_ms - trig_step_t0_ms);
+        float ratio;
+        if (el_ms >= move_ms) ratio = 1.0f;                      /* 移动结束：保持终点 */
+        else
+        {
+            float x = el_ms / move_ms;
+            ratio = 0.5f * (1.0f - cosf(3.14159265f * x));       /* 余弦 S 曲线，起止速度加速度为 0 */
+        }
+        trig_pos_ref_rev = trig_step_from + (trig_step_to - trig_step_from) * (double)ratio;
+        float pe_rev = (float)(trig_pos_ref_rev - trig_pos_rev_d);
+        trig_pos_err_rev = pe_rev;
+
+        /* 位置 PID（积分提供稳态保持力矩，Kd 用原始转速做阻尼） */
+        float integ_lim = (trig_pos_imax < trig_out_max_cmd) ? trig_pos_imax : trig_out_max_cmd;
+        float iout = trig_pos_iout + trig_pos_ki * pe_rev * dt;
+        if (iout > integ_lim) iout = integ_lim;
+        if (iout < -integ_lim) iout = -integ_lim;
+        float v_ref = 0.0f;                                       /* 参考速度(rpm)：保持段为 0，移动段取 S 曲线斜率近似 */
+        if (el_ms < move_ms && move_ms > 0.0f)
+        {
+            float x = el_ms / move_ms;
+            double span = trig_step_to - trig_step_from;
+            v_ref = (float)(span * (3.14159265 / 2.0) * sinf(3.14159265f * x) / (move_ms * 0.001f) * 60.0);
+        }
+        float u = trig_pos_kp * pe_rev + iout + trig_pos_kd * (v_ref - fdb_rpm);
+        if ((u >= trig_out_max_cmd && pe_rev > 0.0f) || (u <= -trig_out_max_cmd && pe_rev < 0.0f))
+        {
+            iout = trig_pos_iout;
+            u = trig_pos_kp * pe_rev + iout + trig_pos_kd * (v_ref - fdb_rpm);
+            if (u > trig_out_max_cmd) u = trig_out_max_cmd;
+            if (u < -trig_out_max_cmd) u = -trig_out_max_cmd;
+        }
+        trig_pos_iout = iout;
+        out = (int16_t)u;
+    }
+    else if (mode == 6u)
     {
         const float dt = (float)AMMO_PERIOD_MS * 0.001f;
         if (!trig_pos_ref_valid)
