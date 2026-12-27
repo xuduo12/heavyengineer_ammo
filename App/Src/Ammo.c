@@ -141,7 +141,7 @@ static const float ammo_set_sign[AMMO_MOTOR_NUM] = {
 volatile uint8_t  ammo_comp_en        = 1;                                           /* 1=开启逐发补偿，0=关闭 */
 volatile float    ammo_comp_step[AMMO_MOTOR_NUM] = {-2.0f, -2.0f, -2.0f, -2.0f, -2.0f, -2.0f}; /* 每发增量(rpm) */
 volatile float    ammo_comp_max[AMMO_MOTOR_NUM]  = {500.0f, 500.0f, 500.0f, 500.0f, 500.0f, 500.0f}; /* 补偿限幅 */
-volatile uint16_t ammo_comp_window_ms = 2000;                                        /* 无发弹复位窗口(ms) */
+volatile uint16_t ammo_comp_window_ms = 6000;                                        /* 无发弹复位窗口(ms)：2000 小于单发间隔 1.9~4.8s，补偿每发都被清零导致弹着点越来越高；改 6000 覆盖正常间隔 */
 volatile float    ammo_comp[AMMO_MOTOR_NUM]      = {0};                              /* 当前已累积的补偿量(rpm) */
 static   TickType_t ammo_comp_last_tick = 0;                                         /* 上一次累加补偿的时刻 */
 
