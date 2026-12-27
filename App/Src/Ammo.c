@@ -123,7 +123,8 @@
 #define TRIGGER_STALL_MAX     3                       /* 连续卡弹退弹 3 次后停车保护 */
 #define TRIGGER_SHOT_HOLD_MS  1500                    /* 打一发后停顿间隔(ms)：默认 1500，满 1.5 秒才允许打下一发（在线变量 trig_shot_hold_ms 同步） */
 #define TRIGGER_FIRE_GATE_EN  1                       /* 1=按视觉 fire 门控拨弹（fire==1 且距上一发>=1.5s 才推一发）；0=恢复旧的连续拨弹逻辑 */
-#define TRIG_SHOT_MAX_PUSH_MS 1000                    /* 单发最长推进时间(ms)兜底：掉速计数与一齿位置都未到位时强制收尾 */
+#define TRIG_SHOT_MAX_PUSH_MS 800                     /* 单发最长推进时间(ms)兜底：掉速计数与一齿位置都未到位时强制收尾 */
+#define TRIG_FIRE_PUSH_RPM   (-500.0f)                /* 门控单发推进目标转速(电机轴rpm)：比-192快，保证一齿在0.4~0.6s内推完再停 */
 
 /* 摩擦轮数组：由顶部速度/方向宏填进来，顺序严格对应下标 [0]~[5]（不要调换顺序） */
 static const float ammo_set_base[AMMO_MOTOR_NUM] = {
@@ -249,6 +250,7 @@ volatile uint16_t trig_shot_hold_ms  = TRIGGER_SHOT_HOLD_MS; /* 打一发后停�
 volatile uint8_t  trig_fire_gate_en  = TRIGGER_FIRE_GATE_EN; /* 1=fire==1 且冷却满才推一发（默认），0=旧连续拨弹 */
 volatile uint8_t  trigger_firing_fb  = 0;                    /* 上报视觉的 firing 状态（Gimbal_ReportAimState 用它置 status bit1） */
 volatile uint16_t trig_shot_max_push_ms = TRIG_SHOT_MAX_PUSH_MS; /* 单发推进兜底上限(ms) */
+volatile float    trig_fire_push_rpm = TRIG_FIRE_PUSH_RPM;   /* 门控单发推进转速(电机轴rpm,负=拨弹)：保证推弹有力且一齿迅速走完 */
 
 /* ---- 拨盘控制器在线选择/调参（volatile，EmberProbe/TCL 可直接改 RAM 生效，无需重烧） ---- */
 volatile uint8_t  trig_ctrl_mode     = 6;             /* 0=增量 PID，1=ADRC，2=位置式 PI，3=滑模，4/5 测试用，6=位置环（默认：低速恒速射速位置控制） */
@@ -770,8 +772,8 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
     }
 
     /* ==================== 视觉 fire 门控模式（默认启用） ====================
-     * 必须同时满足：① fire==1（且视觉链路在线，防断线残留 fire=1）② 距上次推弹收尾 >= trig_shot_hold_ms(1500ms)。
-     * 任一不满足：拨盘直接切 IDLE 全零停住。满足后推进最多一齿(电机 3.2 圈)或掉速计数 +1 即收尾，进入 1.5s 停顿。 */
+     * 启动必须同时满足：① fire==1（且视觉链路在线）② 距上次推弹收尾 >= trig_shot_hold_ms(1500ms)。
+     * 启动后锁存推完一齿(电机3.2圈,目标转速 trig_fire_push_rpm)或掉速计数+1 或超时即收尾，切 IDLE 全零停 1.5s。 */
     if (trig_fire_gate_en)
     {
         static uint8_t  pushing          = 0;
@@ -780,26 +782,20 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
         static uint16_t shot_drop_base   = 0;
         const float one_tooth_motor_rev  = TRIGGER_GEAR_RATIO / (float)TRIGGER_TEETH_NUM;  /* 3.2 电机圈 = 拨盘 60° = 1 发 */
 
-        /* 停顿计时未到 或 fire!=1：立即停住（IDLE 全零电流），并清 firing 反馈位 */
-        if ((int32_t)(now - trigger_hold_until) < 0 ||
-            data_miniPC_aim.fire != 1u ||
-            !miniPC_target_online((uint32_t)now))
-        {
-            if (pushing)
-            {
-                /* 推弹中途 fire 撤销或链路掉线：同样进入 1.5s 冷却，防紧接着补推造成连发 */
-                pushing = 0;
-                trigger_hold_until = now + pdMS_TO_TICKS(trig_shot_hold_ms);
-            }
-            trigger_firing_fb = 0;
-            trigger_shot_seen = ammo_drop_count;
-            Ammo_TriggerStop(0);
-            return;
-        }
-
-        /* 两个条件都满足：未在推弹则启动一发；正在推弹则推进到一发完成即停 */
+        /* 启动门控：只有【不在推弹中】时才检查 fire==1 与冷却 1.5s；一旦启动就锁存把这一齿推完。
+         * 原因(实测)：视觉 fire 常为 13~29ms 短脉冲，若途中 fire 掉 0 就中止，子弹未进摩擦轮就刹车，永远发不出。 */
         if (!pushing)
         {
+            uint8_t can_start = ((int32_t)(now - trigger_hold_until) >= 0) &&
+                                (data_miniPC_aim.fire == 1u) &&
+                                miniPC_target_online((uint32_t)now);
+            if (!can_start)
+            {
+                trigger_firing_fb = 0;
+                trigger_shot_seen = ammo_drop_count;
+                Ammo_TriggerStop(0);
+                return;
+            }
             pushing         = 1;
             push_start_ms   = now;
             push_start_pos  = trig_pos_rev_d;
@@ -828,7 +824,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
             const float rpm_push = trig_fdb_use_raw
                                    ? (float)data_motor.Trigger_motor_measure.speed_rpm
                                    : data_motor.Trigger_motor_measure.speed_lp;
-            out = Ammo_TriggerCalc(rpm_push, Ammo_TriggerTargetRpm());
+            out = Ammo_TriggerCalc(rpm_push, trig_fire_push_rpm);
         }
         Ammo_TriggerSendOut(out);
         return;
