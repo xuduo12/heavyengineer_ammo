@@ -46,13 +46,10 @@
 #define PITCH02_F2B_KP     50.0f        /* FRONT2BACK 0x2 位置环 */
 #define PITCH02_F2B_KD     3.0f
 #define YAW_F2B_KP         400.0f
-#define YAW_F2B_KD         0.5f
 #define PITCH02_HOLD_KP    500.0f       /* ZERO / BACK / 过渡态 0x2 保持位 */
 #define PITCH02_HOLD_KD    5.0f
 #define PITCH02_STOW_KP    300.0f       /* FRONT / BACK2FRONT 0x2 位置环 */
 #define PITCH02_STOW_KD    5.0f
-#define YAW_MANUAL_KP      400.0f       /* 手动 yaw 位置环 */
-#define YAW_MANUAL_KD      1.0f
 #define MIT_TORQ_BACK02    4.5f         /* BACK 手动时 0x2 力矩 */
 #define MIT_TORQ_BACK02_AIM 3.8f        /* BACK 自瞄 / ZERO 时 0x2 力矩 */
 #define MIT_TORQ_FRONT02   (-1.8f)      /* FRONT / BACK2FRONT 的 0x2 力矩 */
