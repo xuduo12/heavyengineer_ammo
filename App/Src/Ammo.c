@@ -159,6 +159,7 @@ static float    trig_pos_iout     = 0.0f;       /* 位置积分项电流 */
 /* ---- 单发门控/收尾状态 ---- */
 volatile uint16_t trig_shot_hold_ms     = 1500;     /* 两发间隔(ms)，收尾后停满这么久才允许下一发 */
 volatile uint16_t trig_shot_max_push_ms = 1200;     /* 单发最长推进时间(ms)，超时强制收尾 */
+volatile float    trig_stop_tooth       = 0.70f;    /* 确认掉弹后需推到的齿数比例才收尾：1.0->0.70 减少弹已出膛后空推下一颗(双发) */
 volatile float    trig_fire_push_rpm    = -1500.0f; /* 推弹目标转速(电机 rpm，负=拨弹方向)：一齿约 128ms */
 volatile uint8_t  trigger_firing_fb     = 0;        /* 1=正在推弹（上报视觉 status bit1） */
 static TickType_t trigger_hold_until = 0;           /* 冷却截止时刻，到点前不许再推 */
@@ -462,7 +463,7 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
     uint8_t shot_done = 0;
 
     /* 收尾条件：走满一齿并且确认弹已打出；没掉速就继续顶，最多多顶 1/4 齿；另加超时兜底 */
-    if (got_drop && pushed_rev >= ONE_TOOTH_MOTOR_REV) shot_done = 1;
+    if (got_drop && pushed_rev >= ONE_TOOTH_MOTOR_REV * trig_stop_tooth) shot_done = 1;
     if (pushed_rev >= ONE_TOOTH_MOTOR_REV * 1.25f)     shot_done = 1;
     if ((uint32_t)(now - push_start_ms) >= (uint32_t)trig_shot_max_push_ms) shot_done = 1;
 
