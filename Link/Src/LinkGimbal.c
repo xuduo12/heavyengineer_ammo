@@ -26,6 +26,7 @@
 #include "cmsis_os.h"
 #include "main.h"
 #include "motor.h"
+#include "struct_typedef.h"
 
 #include <string.h>
 
@@ -53,9 +54,6 @@ extern data_motor_t data_motor;
 /** 姿态解算结果（INS.c 维护） */
 extern data_ins_t data_ins;
 
-/** 电机弧度 -> 度 */
-#define LINK_RAD2DEG (180.0f / 3.14159265358979f)
-
 /** @brief IMU 是否已产出有效姿态：未初始化时四元数全 0。 */
 static bool imu_ready(void)
 {
@@ -80,12 +78,12 @@ static void sample_feedback(link_feedback_t *fb, bool online)
     if (data_motor.Pit_motor_measure[0].id != 0 || data_motor.Pit_motor_measure[0].p_int != 0)
     {
         fb->flags |= (uint8_t)LINK_FB_PITCH1_READY;
-        fb->pitch1_deg = data_motor.Pit_motor_measure[0].pos * LINK_RAD2DEG;
+        fb->pitch1_deg = data_motor.Pit_motor_measure[0].pos * RAD2DEG;
     }
     if (data_motor.Pit_motor_measure[1].id != 0 || data_motor.Pit_motor_measure[1].p_int != 0)
     {
         fb->flags |= (uint8_t)LINK_FB_PITCH2_READY;
-        fb->pitch2_deg = data_motor.Pit_motor_measure[1].pos * LINK_RAD2DEG;
+        fb->pitch2_deg = data_motor.Pit_motor_measure[1].pos * RAD2DEG;
     }
 
     /* ---- yaw：优先 IMU 累计角，其次电机编码器 ---- */
@@ -100,7 +98,7 @@ static void sample_feedback(link_feedback_t *fb, bool online)
     {
         /* IMU 未收敛：用编码器角度兜底（0x13 存在 Pit_motor_measure[2]，
          * 这是历史命名，详见 Library/Inc/motor.h） */
-        fb->yaw_deg = data_motor.Pit_motor_measure[2].pos * LINK_RAD2DEG;
+        fb->yaw_deg = data_motor.Pit_motor_measure[2].pos * RAD2DEG;
     }
 
     /* ---- 链路不通或输出被全局保护关闭，都算故障 ---- */

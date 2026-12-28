@@ -71,9 +71,6 @@
 #define GRAV_TAB_X0       0.40f
 #define GRAV_TAB_DX       0.10f
 
-#define DEG2RAD           (3.14159265f / 180.0f)
-#define RAD2DEG           (180.0f / 3.14159265f)
-
 /* 限幅宏：先把上下限求值一次，避免三目重复求值 */
 static float clampf(float v, float lo, float hi) { return v > hi ? hi : (v < lo ? lo : v); }
 

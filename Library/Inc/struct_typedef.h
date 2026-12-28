@@ -16,5 +16,13 @@ typedef unsigned char bool_t;
 typedef float fp32;
 typedef double fp64;
 
+/* 角度/弧度换算：全工程统一一份，避免各文件各写一遍 */
+#ifndef DEG2RAD
+#define DEG2RAD (3.14159265f / 180.0f)
+#endif
+#ifndef RAD2DEG
+#define RAD2DEG (180.0f / 3.14159265f)
+#endif
+
 
 #endif
