@@ -112,7 +112,10 @@ volatile float aim_smc_b   = 5.2f;          /* 阻尼估计 N·m·s/rad */
 volatile float aim_smc_fc  = 0.30f;         /* 速度反馈一阶低通系数（每拍 200Hz） */
 static float  aim_smc_vel_y = 0.0f, aim_smc_vel_p = 0.0f;
 static float  aim_smc_ref_y = 0.0f, aim_smc_ref_p = 0.0f;
+static float  aim_smc_refvy = 0.0f, aim_smc_refvp = 0.0f;
 static uint8_t aim_smc_init = 0;
+/* 运行时开关：0=MIT 位置环（与改前完全一致），1=SMC 自瞄；初值取自编译宏 */
+volatile uint8_t aim_smc_en = GIMBAL_AIM_SMC_MODE;
 
 static uint32_t fade_t0_ms = 0;
 static float fade_from_yaw, fade_from_pitch;
@@ -284,6 +287,29 @@ static void Gimbal_AimEnter(void)
     aim_acc_pitch   = 0.0f;
     aim_pitch_int_out = 0.0f;
     aim_active      = 1;
+}
+
+/* 滑模力控单轴力矩：s = (om - ref_v) + lam*(th - ref)，τ = ff + b*ref_v + J*lam*(om-ref_v) - K*sat(s/phi) */
+static float SmcTorq(float th, float om, float ref, float ref_v, float ff,
+                     float J, float b, float lam, float K, float phi)
+{
+    float e   = th - ref;
+    float de  = om - ref_v;
+    float s   = de + lam * e;
+    float phi_ = phi > 1e-4f ? phi : 1e-4f;
+    float sat = clampf(s / phi_, -1.0f, 1.0f);
+    float tau = ff + b * ref_v + J * lam * de - K * sat;
+    return clampf(tau, -MIT_TORQ_SAFE_MAX, MIT_TORQ_SAFE_MAX);
+}
+
+/* 目标角速度：对 aim 目标角做差分 + 一阶低通（系数 0.30 ≈ fc 12Hz@200Hz），并限幅防跳变冲击 */
+static float SmcRefVel(float ref_now, float *prev_ref, float *ref_v)
+{
+    float rv = (ref_now - *prev_ref) / AIM_PERIOD_S;
+    rv = clampf(rv, -12.0f, 12.0f);
+    *ref_v += 0.30f * (rv - *ref_v);
+    *prev_ref = ref_now;
+    return *ref_v;
 }
 
 /* 自瞄目标更新：绝对角直取 / 离线跟随编码器 + 切入平滑 + 软限位 */
