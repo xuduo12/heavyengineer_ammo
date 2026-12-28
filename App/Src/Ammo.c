@@ -144,7 +144,7 @@ static uint8_t    shot_armed          = 1;      /* 1=可以数下一发，0=等�
 /* ---- 拨盘位置环参数 ---- */
 volatile float    trig_pos_kp       = 3600.0f;  /* 位置比例增益（电流/圈误差） */
 volatile float    trig_pos_ki       = 9000.0f;  /* 位置积分增益（电流/(圈·秒)） */
-volatile float    trig_pos_kd       = 45.0f;    /* 速度阻尼（电流/rpm） */
+volatile float    trig_pos_kd       = 80.0f;    /* 速度阻尼（电流/rpm）：45->80 抑制推弹转速超调，使每发推弹时长/离膛时刻更一致 */
 volatile float    trig_pos_imax     = 15000.0f; /* 积分项电流上限 */
 volatile float    trig_pos_err_rev  = 0.0f;     /* 观察量：位置误差(圈) */
 volatile float    trig_pos_rev_now  = 0.0f;     /* 观察量：累计位置(圈)，由转速积分得到 */
@@ -173,9 +173,10 @@ static uint8_t    push_drop_seen = 0;    /* 推弹期间检测轮掉速超过门
 
 /* ---- 收尾主动刹车：收尾先按转速反向给电流把惯性刹停，再全零停，防止滑行过冲把下一发预推出去 ---- */
 volatile uint8_t  trig_brake_en   = 1;    /* 1=启用主动刹车，0=收尾直接全零停 */
-volatile float    trig_brake_kd   = 4.0f; /* 刹车电流 = -kd × 当前转速(rpm) */
-volatile uint16_t trig_brake_ms   = 150;  /* 最长刹车时间(ms) */
+volatile float    trig_brake_kd   = 6.0f; /* 刹车电流 = -kd × 当前转速(rpm)：4->6 提高减速响应 */
+volatile uint16_t trig_brake_ms   = 200;  /* 最长刹车时间(ms)：150->200 防提前结束刹车后惯性滑行 */
 volatile uint16_t trig_brake_rpm  = 80;   /* 转速低于多少 rpm 算已停 */
+volatile float    trig_brake_imax = 7000.0f; /* 刹车反向电流上限：原借用 trig_out_hi=3000 太弱，刹不住易过冲预推下一颗 */
 static   uint8_t  trig_braking     = 0;   /* 1=正在刹车 */
 static   TickType_t trig_brake_t0_ms = 0; /* 刹车开始时刻 */
 
@@ -395,7 +396,7 @@ static void Ammo_TriggerBrake(TickType_t now)
     trigger_firing_fb = 0;
 
     float brk  = -trig_brake_kd * rpm_b;   /* 还在往拨弹方向转 → 给反向电流刹车 */
-    float blim = (trig_out_hi > 0.0f) ? trig_out_hi : 3000.0f;
+    float blim = (trig_brake_imax > 0.0f) ? trig_brake_imax : 7000.0f;
     if (brk >  blim) brk =  blim;
     if (brk < -blim) brk = -blim;
     Ammo_TriggerSendOut((int16_t)brk);
