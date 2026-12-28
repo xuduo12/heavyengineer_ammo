@@ -144,7 +144,7 @@ static uint8_t    shot_armed          = 1;      /* 1=可以数下一发，0=等�
 /* ---- 拨盘位置环参数 ---- */
 volatile float    trig_pos_kp       = 3600.0f;  /* 位置比例增益（电流/圈误差） */
 volatile float    trig_pos_ki       = 9000.0f;  /* 位置积分增益（电流/(圈·秒)） */
-volatile float    trig_pos_kd       = 80.0f;    /* 速度阻尼（电流/rpm）：45->80 抑制推弹转速超调，使每发推弹时长/离膛时刻更一致 */
+volatile float    trig_pos_kd       = 80.0f;    /* 速度阻尼（电流/rpm），抑制推弹转速波动 */
 volatile float    trig_pos_imax     = 15000.0f; /* 积分项电流上限 */
 volatile float    trig_pos_err_rev  = 0.0f;     /* 观察量：位置误差(圈) */
 volatile float    trig_pos_rev_now  = 0.0f;     /* 观察量：累计位置(圈)，由转速积分得到 */
@@ -460,10 +460,8 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
     if (ammo_dip_now[SHOT_DETECT_WHEEL] > ammo_dip_trig_rpm) push_drop_seen = 1;
     float pushed_rev = (float)(push_start_pos - trig_pos_rev_d);   /* 已推过的电机圈数（正数） */
     uint8_t got_drop  = push_drop_seen || (ammo_drop_count != shot_drop_base);
-    uint8_t shot_done = 0;
-
     /* 收尾三条件：掉弹且达目标推程 / 1.25 齿硬上限 / 超时兜底 */
-    shot_done = (uint8_t)((got_drop && pushed_rev >= ONE_TOOTH_MOTOR_REV * trig_stop_tooth) ||
+    uint8_t shot_done = (uint8_t)((got_drop && pushed_rev >= ONE_TOOTH_MOTOR_REV * trig_stop_tooth) ||
                           pushed_rev >= ONE_TOOTH_MOTOR_REV * 1.25f ||
                           (uint32_t)(now - push_start_ms) >= (uint32_t)trig_shot_max_push_ms);
 
