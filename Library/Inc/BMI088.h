@@ -9,7 +9,6 @@
 #define REG_ACC_STATUS          0x03
 #define REG_ACC_XOUT_L          0x12
 #define REG_TEMP_M              0x22
-#define REG_TEMP_L              0x23
 #define REG_ACC_CONF            0x40
 #define REG_ACC_RANGE           0x41
 #define REG_ACC_INT1_IO_CTRL    0x53
@@ -21,7 +20,6 @@
 // --- GYRO REGISTERS ---
 #define REG_GYRO_CHIP_ID        0x00
 #define REG_GYRO_X_L            0x02
-#define REG_GYRO_INT_STAT_1     0x0A
 #define REG_GYRO_RANGE          0x0F
 #define REG_GYRO_BANDWIDTH      0x10
 #define REG_GYRO_LPM1           0x11

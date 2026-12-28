@@ -7,16 +7,7 @@
 
 #define SBUS_RX_BUF_NUM 36u
 #define RC_FRAME_LENGTH 18u
-#define RC_CH_VALUE_MIN         ((uint16_t)364)
 #define RC_CH_VALUE_OFFSET      ((uint16_t)1024)
-#define RC_CH_VALUE_MAX         ((uint16_t)1684)
-#define CHASSIS_OPEN_RC_SCALE 20 //遥控器解算比例系数
-#define RC_SW_UP                ((uint16_t)2)
-#define RC_SW_MID               ((uint16_t)1)
-#define RC_SW_DOWN              ((uint16_t)0)
-#define switch_is_down(s)       (s == RC_SW_DOWN)
-#define switch_is_mid(s)        (s == RC_SW_MID)
-#define switch_is_up(s)         (s == RC_SW_UP)//遥控器判断
 /*键盘映射*/
 #define KEY_PRESSED_OFFSET_W            ((uint16_t)1 << 0)
 #define KEY_PRESSED_OFFSET_S            ((uint16_t)1 << 1)

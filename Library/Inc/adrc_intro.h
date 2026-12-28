@@ -43,11 +43,6 @@
 #include "stdint.h"
 
 /*--------------------- 参数默认值（可自行修改） ---------------------*/
-#define ADRC_TD_DEFAULT_R    5000.0f   /* TD 跟踪速度因子，越大跟踪越快 */
-#define ADRC_TD_DEFAULT_H0    0.01f    /* TD 滤波/步长因子，一般 = 控制周期 */
-#define ADRC_ESO_DEFAULT_W0   30.0f    /* ESO 观测器带宽，rad/s */
-#define ADRC_LSEF_DEFAULT_WC  15.0f    /* 控制器带宽，rad/s */
-#define ADRC_OUT_MAX_DEFAULT 16384.0f  /* 输出限幅（例如 CAN 电流指令 ±16384） */
 #define ADRC_B0_MIN           1e-4f    /* b0 下限，防止除零/除极小值 */
 
 /*--------------------- 阶数定义 ---------------------*/

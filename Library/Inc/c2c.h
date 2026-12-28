@@ -2,10 +2,6 @@
 #define C2C_H
 #include "main.h"
 
-#define G2C_GIMBAL_ID  0x100
-#define G2C_CHASSIS_ID 0x101
-#define C2G_GIMBAL_ID  0x110
-#define C2G_CHASSIS_ID 0x111
 
 // /**
 //   * @brief                            C板通信云台发向底盘 云台部分结构体

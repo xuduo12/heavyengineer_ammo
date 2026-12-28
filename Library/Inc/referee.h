@@ -14,11 +14,8 @@
 #define HEADER_SOF 0xA5
 #define REF_PROTOCOL_FRAME_MAX_SIZE         320   /* 0x0310 有 300 字节 data */
 #define REF_PROTOCOL_HEADER_SIZE            sizeof(frame_header_struct_t)  /* 固定 5 字节 */
-#define REF_PROTOCOL_CMD_SIZE               2
 #define REF_PROTOCOL_CRC16_SIZE             2
-#define REF_HEADER_CRC_LEN                  (REF_PROTOCOL_HEADER_SIZE + REF_PROTOCOL_CRC16_SIZE)
 #define REF_HEADER_CRC_CMDID_LEN            (REF_PROTOCOL_HEADER_SIZE + REF_PROTOCOL_CRC16_SIZE + sizeof(uint16_t))
-#define REF_HEADER_CMDID_LEN                (REF_PROTOCOL_HEADER_SIZE + sizeof(uint16_t))
 
 typedef  struct __attribute__((packed)) 
 {

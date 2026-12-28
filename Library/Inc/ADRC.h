@@ -3,11 +3,6 @@
 
 #include "stdint.h"
 
-#define ADRC_TD_DEFAULT_R    5000.0f
-#define ADRC_TD_DEFAULT_H0    0.01f
-#define ADRC_ESO_DEFAULT_W0   30.0f
-#define ADRC_LSEF_DEFAULT_WC  15.0f
-#define ADRC_OUT_MAX_DEFAULT 16384.0f
 #define ADRC_B0_MIN           1e-4f
 
 typedef enum
