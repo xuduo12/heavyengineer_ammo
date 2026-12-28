@@ -286,6 +286,14 @@ static void Gimbal_AimEnter(void)
     aim_acc_yaw     = 0.0f;
     aim_acc_pitch   = 0.0f;
     aim_pitch_int_out = 0.0f;
+    /* SMC 状态复位：以当前编码器角/速度初始化，参考速度归零 */
+    aim_smc_ref_y = data_motor.Pit_motor_measure[2].pos;
+    aim_smc_ref_p = data_motor.Pit_motor_measure[0].pos;
+    aim_smc_refvy = 0.0f;
+    aim_smc_refvp = 0.0f;
+    aim_smc_vel_y = data_motor.Pit_motor_measure[2].vel;
+    aim_smc_vel_p = data_motor.Pit_motor_measure[0].vel;
+    aim_smc_init  = 1;
     aim_active      = 1;
 }
 
@@ -594,9 +602,40 @@ void Gimbal_Task(void const * argument)
                         p_torq = PitchGravLut(aim_pitch)
                                + PitchIntTorqUpdate(aim_pitch - data_motor.Pit_motor_measure[0].pos);
                     }
-                    MitCtrl(0x1, aim_pitch,       aim_pitch_kp, aim_pitch_kd, p_torq);
-                    MitCtrl(0x2, PITCH_BACK_POS,  PITCH02_HOLD_KP,  PITCH02_HOLD_KD, MIT_TORQ_BACK02_AIM);
-                    MitCtrl(0x3, aim_yaw,         aim_yaw_kp,   aim_yaw_kd, 0.0f);
+                    if (aim_smc_en)
+                    {
+                        /* 滑模力控：kp/kd=0，力矩直接由 SMC 计算经 MIT 帧 torq 字段下发
+                         * （不改通信协议；0x1=pitch、0x3=yaw 同帧） */
+                        float th_p = data_motor.Pit_motor_measure[0].pos;
+                        float om_p = data_motor.Pit_motor_measure[0].vel;
+                        float th_y = data_motor.Pit_motor_measure[2].pos;
+                        float om_y = data_motor.Pit_motor_measure[2].vel;
+                        if (!aim_smc_init)
+                        {
+                            aim_smc_vel_p = om_p; aim_smc_vel_y = om_y;
+                            aim_smc_ref_p = th_p; aim_smc_ref_y = th_y;
+                            aim_smc_refvp = 0.0f; aim_smc_refvy = 0.0f;
+                            aim_smc_init  = 1;
+                        }
+                        /* 速度反馈一阶低通（抑制编码器量化噪声进滑模面） */
+                        aim_smc_vel_p += aim_smc_fc * (om_p - aim_smc_vel_p);
+                        aim_smc_vel_y += aim_smc_fc * (om_y - aim_smc_vel_y);
+                        float rv_p = SmcRefVel(aim_pitch, &aim_smc_ref_p, &aim_smc_refvp);
+                        float rv_y = SmcRefVel(aim_yaw,   &aim_smc_ref_y, &aim_smc_refvy);
+                        float tau_p = SmcTorq(th_p, aim_smc_vel_p, aim_pitch, rv_p, p_torq,
+                                              aim_smc_Jp, aim_smc_b, aim_smc_lam, aim_smc_K, aim_smc_phi);
+                        float tau_y = SmcTorq(th_y, aim_smc_vel_y, aim_yaw, rv_y, 0.0f,
+                                              aim_smc_J, aim_smc_b, aim_smc_lam, aim_smc_K, aim_smc_phi);
+                        MitCtrl(0x1, aim_pitch, 0.0f, 0.0f, tau_p);
+                        MitCtrl(0x2, PITCH_BACK_POS, PITCH02_HOLD_KP, PITCH02_HOLD_KD, MIT_TORQ_BACK02_AIM);
+                        MitCtrl(0x3, aim_yaw,   0.0f, 0.0f, tau_y);
+                    }
+                    else
+                    {
+                        MitCtrl(0x1, aim_pitch,       aim_pitch_kp, aim_pitch_kd, p_torq);
+                        MitCtrl(0x2, PITCH_BACK_POS,  PITCH02_HOLD_KP,  PITCH02_HOLD_KD, MIT_TORQ_BACK02_AIM);
+                        MitCtrl(0x3, aim_yaw,         aim_yaw_kp,   aim_yaw_kd, 0.0f);
+                    }
                 }
                 else
 #endif

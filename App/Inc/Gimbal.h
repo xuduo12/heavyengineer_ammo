@@ -39,6 +39,12 @@ extern volatile uint8_t aim_active;                      /* 1=BACK 模式下正�
 extern volatile float man_pitch_kp, man_pitch_kd, man_pitch_torq;  /* BACK 手动 pitch 环参数 */
 extern volatile float man_yaw_kp, man_yaw_kd;                      /* BACK 手动 yaw 环参数 */
 extern volatile float man_pitch_target, man_yaw_target;            /* BACK 手动当前目标角(rad) */
+
+/* 滑模力控（SMC）：编译期默认由 Gimbal.c 的 GIMBAL_AIM_SMC_MODE 决定；
+ * 运行时写 aim_smc_en = 1 切 SMC 自瞄，写 0 回原 MIT 位置环 */
+extern volatile uint8_t aim_smc_en;
+extern volatile float aim_smc_lam, aim_smc_K, aim_smc_phi;
+extern volatile float aim_smc_J, aim_smc_Jp, aim_smc_b, aim_smc_fc;
 #endif
 
 /* 遥控数据源：0=VT13 图传，1=DT7 遥控器（status 含义：0=停 1=BACK 2=FRONT） */
