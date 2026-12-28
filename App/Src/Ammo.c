@@ -14,8 +14,8 @@
   *     · 摩擦轮先空转 WHEEL_SPINUP_MS(4000ms)，这段时间拨盘不动；
   *     · 之后进入视觉 fire 单发门控：fire 从 0 变 1（上升沿）且距上一发收尾满
   *       trig_shot_hold_ms(1500ms) 才推一发；一次 fire 只打一发（fire 持续高电平不会连发）；
-  *     · 推弹中锁存，直到「拨盘走满一齿 且 3 号轮掉速确认弹已打出」才收尾；
-  *       走满一齿但没看到掉速就继续顶，最多多顶 1/4 齿兜底；另有 trig_shot_max_push_ms(1200ms) 超时兜底；
+ *     · 推弹中锁存：掉速确认弹打出且推程达 trig_stop_tooth(0.70) 齿即收尾；
+ *       未掉速时推满 1.25 齿或超时 trig_shot_max_push_ms(1200ms) 兜底收尾；
   *     · 收尾后先主动刹车（按转速反向给电流）把惯性刹停，再全零停机，停满冷却时间；
   *     · 重复直到 fire 变 0。
   *   推弹期间把 trigger_firing_fb 置 1，供视觉状态位 bit1(FIRING) 使用。
@@ -159,7 +159,7 @@ static float    trig_pos_iout     = 0.0f;       /* 位置积分项电流 */
 /* ---- 单发门控/收尾状态 ---- */
 volatile uint16_t trig_shot_hold_ms     = 1500;     /* 两发间隔(ms)，收尾后停满这么久才允许下一发 */
 volatile uint16_t trig_shot_max_push_ms = 1200;     /* 单发最长推进时间(ms)，超时强制收尾 */
-volatile float    trig_stop_tooth       = 0.70f;    /* 确认掉弹后需推到的齿数比例才收尾：1.0->0.70 减少弹已出膛后空推下一颗(双发) */
+volatile float    trig_stop_tooth       = 0.70f;    /* 掉弹确认后推程达到该齿数比例即收尾，减少过推带双发 */
 volatile float    trig_fire_push_rpm    = -1500.0f; /* 推弹目标转速(电机 rpm，负=拨弹方向)：一齿约 128ms */
 volatile uint8_t  trigger_firing_fb     = 0;        /* 1=正在推弹（上报视觉 status bit1） */
 static TickType_t trigger_hold_until = 0;           /* 冷却截止时刻，到点前不许再推 */
@@ -172,12 +172,12 @@ static double     push_start_pos = 0.0;  /* 本次推弹开始时的累计位置
 static uint16_t   shot_drop_base = 0;    /* 推弹开始时的发弹计数 */
 static uint8_t    push_drop_seen = 0;    /* 推弹期间检测轮掉速超过门限（原始信号，不受屏蔽影响） */
 
-/* ---- 收尾主动刹车：收尾先按转速反向给电流把惯性刹停，再全零停，防止滑行过冲把下一发预推出去 ---- */
-volatile uint8_t  trig_brake_en   = 1;    /* 1=启用主动刹车，0=收尾直接全零停 */
-volatile float    trig_brake_kd   = 6.0f; /* 刹车电流 = -kd × 当前转速(rpm)：4->6 提高减速响应 */
-volatile uint16_t trig_brake_ms   = 200;  /* 最长刹车时间(ms)：150->200 防提前结束刹车后惯性滑行 */
-volatile uint16_t trig_brake_rpm  = 80;   /* 转速低于多少 rpm 算已停 */
-volatile float    trig_brake_imax = 7000.0f; /* 刹车反向电流上限：原借用 trig_out_hi=3000 太弱，刹不住易过冲预推下一颗 */
+/* ---- 收尾主动刹车：反向电流刹停拨盘，防止惯性滑行预推下一发 ---- */
+volatile uint8_t  trig_brake_en   = 1;      /* 1=启用主动刹车 */
+volatile float    trig_brake_kd   = 6.0f;   /* 刹车电流 = -kd × 当前转速(rpm) */
+volatile uint16_t trig_brake_ms   = 200;    /* 最长刹车时间(ms) */
+volatile uint16_t trig_brake_rpm  = 80;     /* |转速|低于该值(rpm)视为停稳 */
+volatile float    trig_brake_imax = 7000.0f;/* 刹车反向电流上限 */
 static   uint8_t  trig_braking     = 0;   /* 1=正在刹车 */
 static   TickType_t trig_brake_t0_ms = 0; /* 刹车开始时刻 */
 
@@ -462,10 +462,10 @@ static void Ammo_TriggerUpdate(uint8_t ammo_status)
     uint8_t got_drop  = push_drop_seen || (ammo_drop_count != shot_drop_base);
     uint8_t shot_done = 0;
 
-    /* 收尾条件：走满一齿并且确认弹已打出；没掉速就继续顶，最多多顶 1/4 齿；另加超时兜底 */
-    if (got_drop && pushed_rev >= ONE_TOOTH_MOTOR_REV * trig_stop_tooth) shot_done = 1;
-    if (pushed_rev >= ONE_TOOTH_MOTOR_REV * 1.25f)     shot_done = 1;
-    if ((uint32_t)(now - push_start_ms) >= (uint32_t)trig_shot_max_push_ms) shot_done = 1;
+    /* 收尾三条件：掉弹且达目标推程 / 1.25 齿硬上限 / 超时兜底 */
+    shot_done = (uint8_t)((got_drop && pushed_rev >= ONE_TOOTH_MOTOR_REV * trig_stop_tooth) ||
+                          pushed_rev >= ONE_TOOTH_MOTOR_REV * 1.25f ||
+                          (uint32_t)(now - push_start_ms) >= (uint32_t)trig_shot_max_push_ms);
 
     if (shot_done)
     {
