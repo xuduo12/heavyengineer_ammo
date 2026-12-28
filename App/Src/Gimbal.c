@@ -326,6 +326,7 @@ static void Gimbal_AimUpdate(void)
     if (pitch_manual_en)
     {
         aim_pitch = pitch_manual_target;            /* 手动测试只覆盖 pitch */
+        aim
     }
     else if (miniPC_target_online(HAL_GetTick()))
     {
