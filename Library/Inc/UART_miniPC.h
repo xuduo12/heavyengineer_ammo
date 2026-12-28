@@ -11,8 +11,7 @@
   *     yaw   int16 (5..6)    绝对目标角 yaw（弧度），编码器坐标
   *     pitch int16 (7..8)    绝对目标角 pitch（弧度），编码器坐标（见 Gimbal.c AIM_PITCH_SIGN）
   *     fire  uint8 (9)       1=请求单发
-  *     flags uint8 (10)      bit0=request_arm  bit1=host_ready  bit2=debug
-  *                           bit3=target_detected：1=视觉识别到装甲板（允许自瞄接管 BACK）
+  *     flags uint8 (10)      bit3=target_detected：1=视觉识别到装甲板（允许自瞄接管 BACK）
   *     保留  (11..12)
   *
   *   上行 CMD=0x81 状态帧（5ms 周期回发，200Hz）：
@@ -71,28 +70,19 @@
 #define UART_MINIPC_PITCH_MIN        (-1.0f)
 #define UART_MINIPC_PITCH_MAX        2.0f
 
-/* host flags 位定义 */
-#define UART_MINIPC_FLAG_REQUEST_ARM   0x01
-#define UART_MINIPC_FLAG_HOST_READY    0x02
-#define UART_MINIPC_FLAG_DEBUG         0x04
+/* host flags 位定义（只保留电控实际使用的 bit3） */
 #define UART_MINIPC_FLAG_TARGET_FOUND  0x08  /* bit3: 1=识别到装甲板 -> BACK 进入自瞄；0=用遥控器手动 */
 
 /* 状态帧 status 位定义 */
 #define UART_MINIPC_ST_READY         0x01
 #define UART_MINIPC_ST_FIRING        0x02
 #define UART_MINIPC_ST_FAULT         0x04
-#define UART_MINIPC_ST_ARMED         0x08
-#define UART_MINIPC_ST_AT_TARGET     0x10
 
 /* 状态帧 fault 枚举 */
 #define UART_MINIPC_FAULT_NONE       0
-#define UART_MINIPC_FAULT_OVERCURRENT 1
-#define UART_MINIPC_FAULT_ENC_ERR    2
-#define UART_MINIPC_FAULT_TIMEOUT    3
-#define UART_MINIPC_FAULT_LIMIT      4
 #define UART_MINIPC_FAULT_OTHER      5
 
-/* 上行状态帧周期：10ms = 100Hz */
+/* 上行状态帧周期（ms）：5ms = 200Hz，任务每拍检查一次 */
 #define UART_MINIPC_STATE_PERIOD_MS  5
 
 /** 下行目标：绝对角语义（单位 rad），直接使用 */
@@ -117,8 +107,7 @@ typedef struct
 } data_miniPC_state_t;
 
 /* 接收双缓冲长度 / 发送缓冲长度 */
-#define UART_RX_BUF_LENGHT           40
-#define UART_TX_BUF_LENGHT           256
+#define UART_RX_BUF_LEN             40
 
 extern data_miniPC_aim_t   data_miniPC_aim;
 extern data_miniPC_state_t data_miniPC_state;

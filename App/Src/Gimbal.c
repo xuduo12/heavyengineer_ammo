@@ -15,9 +15,7 @@
 #include "remote_control.h"
 #include <math.h>
 
-/* ==========================================================================
- * 机械限位与目标位置（弧度）
- * ========================================================================== */
+/* 机械限位与固定目标位置（弧度） */
 #define PITCH_POS_MIN     0.27829f      /* 0x1 位置下限 */
 #define PITCH_POS_MAX     1.32734f      /* 0x1 位置上限 */
 #define YAW_POS_MIN       (-0.87377f)   /* 0x3 右侧极限 */
@@ -34,24 +32,50 @@
 #define B2F_DONE_POS      0.01f         /* BACK2FRONT: pos1 < 0.01 即到达 FRONT */
 
 /* 节拍、前馈与方向参数 */
-#define GIMBAL_PERIOD_MS  5           /* 控制周期 5 ms -> 200 Hz（与 DM MIT 一发一收匹配） */
+#define GIMBAL_PERIOD_MS  5             /* 控制周期 5 ms -> 200 Hz（与 DM MIT 一发一收匹配） */
 #define AIM_PERIOD_S      (GIMBAL_PERIOD_MS * 0.001f)
-#define MIT_TORQ_SAFE_MAX 9.8f        /* DM 力矩编码 ±10 Nm，限幅留余量防 uint 溢出 */
+#define MIT_TORQ_SAFE_MAX 9.8f          /* DM 力矩编码 ±10 Nm，限幅留余量防 uint 溢出 */
 
-#define AIM_PITCH_GRAV    (-7.5f)     /* 固定重力前馈(Nm)，标定表关闭或标定期间使用 */
-#define AIM_YAW_SIGN       1.0f       /* 绝对角方向系数（与编码器同向；反相改 -1） */
+/* 各模式 MIT 增益与力矩（按用途命名，避免 "500/5.0" 这类无意义名字） */
+#define PITCH_AIM_KP       250.0f       /* FRONT / BACK 自瞄等 pitch 位置环，与 aim_pitch_kp 初值一致 */
+#define PITCH_FRONT_KD     4.4f
+#define YAW_FRONT_KP       200.0f
+#define YAW_FRONT_KD       0.5f
+#define PITCH_F2B_KP       100.0f       /* FRONT2BACK pitch 位置环 */
+#define PITCH_F2B_KD       1.0f
+#define PITCH02_F2B_KP     50.0f        /* FRONT2BACK 0x2 位置环 */
+#define PITCH02_F2B_KD     3.0f
+#define YAW_F2B_KP         400.0f
+#define YAW_F2B_KD         0.5f
+#define PITCH02_HOLD_KP    500.0f       /* ZERO / BACK / 过渡态 0x2 保持位 */
+#define PITCH02_HOLD_KD    5.0f
+#define PITCH02_STOW_KP    300.0f       /* FRONT / BACK2FRONT 0x2 位置环 */
+#define PITCH02_STOW_KD    5.0f
+#define YAW_MANUAL_KP      400.0f       /* 手动 yaw 位置环 */
+#define YAW_MANUAL_KD      1.0f
+#define MIT_TORQ_BACK02    4.5f         /* BACK 手动时 0x2 力矩 */
+#define MIT_TORQ_BACK02_AIM 3.8f        /* BACK 自瞄 / ZERO 时 0x2 力矩 */
+#define MIT_TORQ_FRONT02   (-1.8f)      /* FRONT / BACK2FRONT 的 0x2 力矩 */
+#define MIT_TORQ_F2B01     (-1.5f)      /* FRONT2BACK 的 0x1 力矩 */
+#define MIT_TORQ_F2B02     0.8f         /* FRONT2BACK 的 0x2 力矩 */
+
+/* 自瞄方向 / 前馈 / 平滑参数 */
+#define AIM_PITCH_GRAV    (-7.5f)       /* 固定重力前馈(Nm)，标定表关闭或标定期间使用 */
+#define AIM_YAW_SIGN       1.0f         /* 绝对角方向系数（与编码器同向；反相改 -1） */
 #define AIM_PITCH_SIGN     1.0f
-#define AIM_FADE_MS        250u       /* 进入自瞄平滑切入时长(ms)，0 为关闭 */
-#define AIM_RELEASE_HOLD_MS 200u      /* 目标标志消失后保持自瞄的防抖时间(ms) */
+#define AIM_FADE_MS        250u         /* 进入自瞄平滑切入时长(ms)，0 为关闭 */
+#define AIM_RELEASE_HOLD_MS 200u        /* 目标标志消失后保持自瞄的防抖时间(ms) */
 
-/* 重力前馈表节点范围 */
+/* 重力前馈表节点：9 点，起始 0.40 rad，间距 0.10 rad */
 #define GRAV_TAB_N        9
 #define GRAV_TAB_X0       0.40f
 #define GRAV_TAB_DX       0.10f
 
 #define DEG2RAD           (3.14159265f / 180.0f)
 #define RAD2DEG           (180.0f / 3.14159265f)
-#define CLAMP(v, lo, hi)  ((v) > (hi) ? (hi) : ((v) < (lo) ? (lo) : (v)))
+
+/* 限幅宏：先把上下限求值一次，避免三目重复求值 */
+static float clampf(float v, float lo, float hi) { return v > hi ? hi : (v < lo ? lo : v); }
 
 extern data_motor_t data_motor;
 extern data_rc_t    data_rc;
@@ -108,11 +132,11 @@ static float   gimbal_pitch_deg = 0.0f;
 #endif
 static float   back_pos0        = 0.0f;  /* BACK 手动模式的 pitch 基准(rad) */
 
-/** @brief 发一帧 MIT 位置控制并延时 1ms（vel 前馈 0；torq 限幅 ±9.8 Nm 防编码溢出） */
+/* 发一帧 MIT 位置控制并延时 1ms（vel 前馈 0；torq 限幅 ±9.8 Nm 防编码溢出） */
 static void MitCtrl(uint16_t id, float pos, float kp, float kd, float torq)
 {
     DM_motor_MIT_ctrl(&hcan2, id, pos, 0.0f, kp, kd,
-                      CLAMP(torq, -MIT_TORQ_SAFE_MAX, MIT_TORQ_SAFE_MAX));
+                      clampf(torq, -MIT_TORQ_SAFE_MAX, MIT_TORQ_SAFE_MAX));
     osDelay(1);
 }
 
@@ -124,7 +148,7 @@ static void Gimbal_EnableMotors(void)
 }
 
 #if GIMBAL_RC_SOURCE == 1
-/** @brief DT7 摇杆自积分偏移(deg)，ch[3]=pitch、ch[2]=yaw */
+/* DT7 摇杆自积分偏移(deg)，ch[3]=pitch、ch[2]=yaw */
 static void Gimbal_RcIntegrate(void)
 {
     const RC_ctrl_t *rc = data_rc.RC_ctrl;
@@ -168,7 +192,7 @@ static void SetYawStickDeg(float deg)
 #endif
 }
 
-/** @brief 手动 yaw 目标 = 零点 + 摇杆偏移，越界时回写钳位防积分饱和 */
+/* 手动 yaw 目标 = 零点 + 摇杆偏移，越界时回写钳位防积分饱和 */
 static float Gimbal_YawTarget(void)
 {
     if (!yaw_inited)
@@ -180,13 +204,13 @@ static float Gimbal_YawTarget(void)
     float target = yaw_pos0 + YawStickDeg() * DEG2RAD;
     if (target > YAW_POS_MAX || target < YAW_POS_MIN)
     {
-        target = CLAMP(target, YAW_POS_MIN, YAW_POS_MAX);
+        target = clampf(target, YAW_POS_MIN, YAW_POS_MAX);
         SetYawStickDeg((target - yaw_pos0) * RAD2DEG);
     }
     return target;
 }
 
-/** @brief 手动控制基准复位：以当前编码器角为零点、摇杆积分为 0（切换无跳变） */
+/* 手动控制基准复位：以当前编码器角为零点、摇杆积分为 0（切换无跳变） */
 static void Gimbal_ManualEnter(void)
 {
 #if GIMBAL_USE_AIM
@@ -200,7 +224,7 @@ static void Gimbal_ManualEnter(void)
     SetYawStickDeg(0.0f);
 }
 
-/** @brief 模式切换沿：进 BACK 先按手动就绪（等视觉标志再切自瞄）；其他切换将 yaw 目标归 0 */
+/* 模式切换沿：进 BACK 先按手动就绪（等视觉标志再切自瞄）；其他切换将 yaw 目标归 0 */
 static void Gimbal_OnModeChanged(gimbal_mode_e prev_mode)
 {
     if (gimbal_mode == GIMBAL_MODE_BACK2FRONT)
@@ -226,7 +250,7 @@ static void Gimbal_OnModeChanged(gimbal_mode_e prev_mode)
 }
 
 #if GIMBAL_USE_AIM
-/** @brief 是否请求自瞄：链路在线且识别到装甲板（或重力标定进行中需接管） */
+/* 是否请求自瞄：链路在线且识别到装甲板（或重力标定进行中需接管） */
 static uint8_t Gimbal_AimRequested(void)
 {
     if (pitch_grav_cal_state == 1 || pitch_grav_cal_cmd == 1)
@@ -235,7 +259,7 @@ static uint8_t Gimbal_AimRequested(void)
             (data_miniPC_aim.flags & UART_MINIPC_FLAG_TARGET_FOUND)) ? 1u : 0u;
 }
 
-/** @brief 切入自瞄：以当前编码器角作为平滑起点并清积分 */
+/* 切入自瞄：以当前编码器角作为平滑起点并清积分 */
 static void Gimbal_AimEnter(void)
 {
     aim_start_yaw   = fade_from_yaw   = data_motor.Pit_motor_measure[2].pos;
@@ -247,7 +271,7 @@ static void Gimbal_AimEnter(void)
     aim_active      = 1;
 }
 
-/** @brief 自瞄目标更新：绝对角直取 / 离线跟随编码器 + 切入平滑 + 软限位 */
+/* 自瞄目标更新：绝对角直取 / 离线跟随编码器 + 切入平滑 + 软限位 */
 static void Gimbal_AimUpdate(void)
 {
     if (pitch_manual_en)
@@ -275,22 +299,22 @@ static void Gimbal_AimUpdate(void)
         aim_pitch = fade_from_pitch * (1.0f - w) + aim_pitch * w;
     }
 
-    aim_yaw   = CLAMP(aim_yaw,   YAW_POS_MIN,   YAW_POS_MAX);
-    aim_pitch = CLAMP(aim_pitch, PITCH_POS_MIN, PITCH_POS_MAX);
+    aim_yaw   = clampf(aim_yaw,   YAW_POS_MIN,   YAW_POS_MAX);
+    aim_pitch = clampf(aim_pitch, PITCH_POS_MIN, PITCH_POS_MAX);
     aim_acc_yaw   = aim_yaw   - aim_start_yaw;
     aim_acc_pitch = aim_pitch - aim_start_pitch;
 }
 
-/** @brief pitch 积分力矩前馈：门限内积分并限幅，超门限冻结 */
+/* pitch 积分力矩前馈：门限内积分并限幅，超门限冻结 */
 static float PitchIntTorqUpdate(float err)
 {
     if (err > -aim_pitch_int_gate && err < aim_pitch_int_gate)
-        aim_pitch_int_out = CLAMP(aim_pitch_int_out + aim_pitch_int_ki * err * AIM_PERIOD_S,
-                                  aim_pitch_int_min, aim_pitch_int_max);
+        aim_pitch_int_out = clampf(aim_pitch_int_out + aim_pitch_int_ki * err * AIM_PERIOD_S,
+                                   aim_pitch_int_min, aim_pitch_int_max);
     return aim_pitch_int_out;
 }
 
-/** @brief 按目标 pitch 角查重力前馈表（线性插值，表外取端点值不外推） */
+/* 按目标 pitch 角查重力前馈表（线性插值，表外取端点值不外推） */
 static float PitchGravLut(float pos)
 {
     if (!pitch_grav_tab_en) return AIM_PITCH_GRAV;
@@ -302,7 +326,7 @@ static float PitchGravLut(float pos)
     return pitch_grav_tab[i] * (1.0f - u) + pitch_grav_tab[i + 1] * u;
 }
 
-/** @brief 标定收尾或中止时复位状态：清积分并从当前位置做 0.25 s 平滑交还 */
+/* 标定收尾或中止时复位状态：清积分并从当前位置做 0.25 s 平滑交还 */
 static void PitchGravCalExit(uint8_t state, uint32_t now, float pos)
 {
     pitch_grav_cal_cmd    = 0;
@@ -373,7 +397,7 @@ static uint8_t PitchGravCalStep(float pos, float vel, float tor_fb, float *torq_
         if (el >= 2400u)
         {
             float val = acc_n ? (acc_sum / (float)acc_n) : tor_fb;
-            cal_sum[k] += CLAMP(val, -9.5f, 2.0f);
+            cal_sum[k] += clampf(val, -9.5f, 2.0f);
             cal_cnt[k]++;
             pitch_grav_cal_step++;
             phase = 0;
@@ -387,7 +411,7 @@ static uint8_t PitchGravCalStep(float pos, float vel, float tor_fb, float *torq_
                 {
                     float v = (i == 0 || i == GRAV_TAB_N - 1)
                             ? avg[i] : (0.25f * avg[i - 1] + 0.5f * avg[i] + 0.25f * avg[i + 1]);
-                    pitch_grav_tab[i] = CLAMP(v, -9.5f, 2.0f);
+                    pitch_grav_tab[i] = clampf(v, -9.5f, 2.0f);
                 }
                 PitchGravCalExit(2, now, pos);
                 aim_pitch = cal_ref;
@@ -403,7 +427,7 @@ static uint8_t PitchGravCalStep(float pos, float vel, float tor_fb, float *torq_
 }
 #endif
 
-/** @brief 上报编码器角(rad)与状态：DM 状态码 0/1 正常，>1 判故障 */
+/* 上报编码器角(rad)与状态：DM 状态码 0/1 正常，>1 判故障 */
 static void Gimbal_ReportAimState(void)
 {
     extern volatile uint8_t trigger_firing_fb;   /* Ammo.c：视觉 fire 门控推弹进行中为 1 */
@@ -411,9 +435,7 @@ static void Gimbal_ReportAimState(void)
     uint8_t flt = UART_MINIPC_FAULT_NONE;
 
     if (trigger_firing_fb)
-    {
         st |= UART_MINIPC_ST_FIRING;   /* status bit1：实际推弹/发弹期间为 1，供视觉记录 fire_fb_on */
-    }
 
     if (data_motor.Pit_motor_measure[0].err > 1 ||
         data_motor.Pit_motor_measure[1].err > 1 ||
@@ -427,11 +449,10 @@ static void Gimbal_ReportAimState(void)
                      st, flt);
 }
 
-/* ==========================================================================
- * 主任务
- * ========================================================================== */
+/* 主任务 */
 void Gimbal_Task(void const * argument)
 {
+    (void)argument;
     static uint8_t       last_status = 0;                 /* 上一拍 status_gimbal */
     static gimbal_mode_e prev_mode   = GIMBAL_MODE_ZERO;  /* 上一拍模式 */
 
@@ -476,11 +497,11 @@ void Gimbal_Task(void const * argument)
             /* 停机：0x1、0x3 出力 0，0x2 拉在 PITCH_BACK_POS；拨杆 1 直接进 BACK，2 走 BACK2FRONT */
             case GIMBAL_MODE_ZERO:
                 DM_motor_enable(&hcan2, 0x1);
-                MitCtrl(0x1, 0.0f,            0.0f,   0.0f, 0.0f);
+                MitCtrl(0x1, 0.0f,            0.0f,        0.0f, 0.0f);
                 DM_motor_enable(&hcan2, 0x2);
-                MitCtrl(0x2, PITCH_BACK_POS,  500.0f, 5.0f, 3.8f);
+                MitCtrl(0x2, PITCH_BACK_POS,  PITCH02_HOLD_KP,  PITCH02_HOLD_KD, MIT_TORQ_BACK02_AIM);
                 DM_motor_enable(&hcan2, 0x3);
-                MitCtrl(0x3, 0.0f,            0.0f,   0.0f, 0.0f);
+                MitCtrl(0x3, 0.0f,            0.0f,        0.0f, 0.0f);
                 if (status != last_status)
                 {
                     if (status == 1)      gimbal_mode = GIMBAL_MODE_BACK;
@@ -491,9 +512,9 @@ void Gimbal_Task(void const * argument)
             /* 前向：拨杆 1 走 FRONT2BACK，0 回 ZERO */
             case GIMBAL_MODE_FRONT:
                 Gimbal_EnableMotors();
-                MitCtrl(0x1, PITCH_FRONT_POS,   250.0f, 4.4f, PitchGravLut(PITCH_FRONT_POS));
-                MitCtrl(0x2, PITCH_FRONT02_POS, 300.0f, 5.0f, -1.8f);
-                MitCtrl(0x3, Gimbal_YawTarget(), 200.0f, 0.5f, 0.0f);
+                MitCtrl(0x1, PITCH_FRONT_POS,   PITCH_AIM_KP, PITCH_FRONT_KD, PitchGravLut(PITCH_FRONT_POS));
+                MitCtrl(0x2, PITCH_FRONT02_POS, PITCH02_STOW_KP, PITCH02_STOW_KD, MIT_TORQ_FRONT02);
+                MitCtrl(0x3, Gimbal_YawTarget(), YAW_FRONT_KP, YAW_FRONT_KD, 0.0f);
                 if (status != last_status)
                 {
                     if (status == 1)      gimbal_mode = GIMBAL_MODE_FRONT2BACK;
@@ -532,9 +553,9 @@ void Gimbal_Task(void const * argument)
                         p_torq = PitchGravLut(aim_pitch)
                                + PitchIntTorqUpdate(aim_pitch - data_motor.Pit_motor_measure[0].pos);
                     }
-                    MitCtrl(0x1, aim_pitch, aim_pitch_kp, aim_pitch_kd, p_torq);
-                    MitCtrl(0x2, PITCH_BACK_POS,    500.0f, 5.0f, 3.8f);
-                    MitCtrl(0x3, aim_yaw,           aim_yaw_kp, aim_yaw_kd, 0.0f);
+                    MitCtrl(0x1, aim_pitch,       aim_pitch_kp, aim_pitch_kd, p_torq);
+                    MitCtrl(0x2, PITCH_BACK_POS,  PITCH02_HOLD_KP,  PITCH02_HOLD_KD, MIT_TORQ_BACK02_AIM);
+                    MitCtrl(0x3, aim_yaw,         aim_yaw_kp,   aim_yaw_kd, 0.0f);
                 }
                 else
 #endif
@@ -542,15 +563,15 @@ void Gimbal_Task(void const * argument)
                     float off_deg = PitchStickDeg();
                     float lo_deg  = (PITCH_POS_MIN - back_pos0) * RAD2DEG;
                     float hi_deg  = (PITCH_POS_MAX - back_pos0) * RAD2DEG;
-                    off_deg = CLAMP(off_deg, lo_deg, hi_deg);
+                    off_deg = clampf(off_deg, lo_deg, hi_deg);
                     SetPitchStickDeg(off_deg);   /* 钳回积分量，防止无限累积 */
                     man_pitch_target = back_pos0 + off_deg * DEG2RAD;
                     man_yaw_target   = Gimbal_YawTarget();
                     float p_torq = PitchGravLut(man_pitch_target) + man_pitch_torq
                                  + PitchIntTorqUpdate(man_pitch_target - data_motor.Pit_motor_measure[0].pos);
                     MitCtrl(0x1, man_pitch_target, man_pitch_kp, man_pitch_kd, p_torq);
-                    MitCtrl(0x2, PITCH_BACK_POS,   500.0f, 5.0f, 4.5f);
-                    MitCtrl(0x3, man_yaw_target,   man_yaw_kp,   man_yaw_kd,   0.0f);
+                    MitCtrl(0x2, PITCH_BACK_POS,   PITCH02_HOLD_KP,  PITCH02_HOLD_KD, MIT_TORQ_BACK02);
+                    MitCtrl(0x3, man_yaw_target,   man_yaw_kp,   man_yaw_kd, 0.0f);
                 }
                 if (status != last_status)
                 {
@@ -565,12 +586,12 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 {
                     float step = B2F_RATE * (float)(HAL_GetTick() - b2f_t0_ms) * 0.001f;
-                    float tgt0 = CLAMP(b2f_p0 - step, PITCH_FRONT_POS,   b2f_p0);
-                    float tgt1 = CLAMP(b2f_p1 - step, PITCH_FRONT02_POS, b2f_p1);
-                    MitCtrl(0x1, tgt0, 250.0f, 4.4f, PitchGravLut(tgt0));
-                    MitCtrl(0x2, tgt1, 300.0f, 5.0f, -1.8f);
+                    float tgt0 = clampf(b2f_p0 - step, PITCH_FRONT_POS,   b2f_p0);
+                    float tgt1 = clampf(b2f_p1 - step, PITCH_FRONT02_POS, b2f_p1);
+                    MitCtrl(0x1, tgt0, PITCH_AIM_KP, PITCH_FRONT_KD, PitchGravLut(tgt0));
+                    MitCtrl(0x2, tgt1, PITCH02_STOW_KP, PITCH02_STOW_KD, MIT_TORQ_FRONT02);
                 }
-                MitCtrl(0x3, Gimbal_YawTarget(), 200.0f, 0.5f, 0.0f);
+                MitCtrl(0x3, Gimbal_YawTarget(), YAW_FRONT_KP, YAW_FRONT_KD, 0.0f);
                 if (pos1 < B2F_DONE_POS ||
                     fabsf(data_motor.Pit_motor_measure[0].pos - PITCH_FRONT_POS) < 0.02f)
                 {
@@ -586,9 +607,9 @@ void Gimbal_Task(void const * argument)
             /* FRONT -> BACK 过渡：pos1 > F2B_DONE_POS 完成 */
             case GIMBAL_MODE_FRONT2BACK:
                 Gimbal_EnableMotors();
-                MitCtrl(0x1, PITCH_F2B01_POS,   100.0f, 1.0f, -1.5f);
-                MitCtrl(0x2, PITCH_BACK_POS,     50.0f, 3.0f, 0.8f);
-                MitCtrl(0x3, Gimbal_YawTarget(), 400.0f, 0.5f, 0.0f);
+                MitCtrl(0x1, PITCH_F2B01_POS,   PITCH_F2B_KP, PITCH_F2B_KD, MIT_TORQ_F2B01);
+                MitCtrl(0x2, PITCH_BACK_POS,    PITCH02_F2B_KP,  PITCH02_F2B_KD, MIT_TORQ_F2B02);
+                MitCtrl(0x3, Gimbal_YawTarget(), YAW_F2B_KP, YAW_FRONT_KD, 0.0f);
                 if (pos1 > F2B_DONE_POS)
                 {
                     gimbal_mode = GIMBAL_MODE_BACK;

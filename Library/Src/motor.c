@@ -42,8 +42,7 @@ uint8_t canx_send_data(CAN_HandleTypeDef *hcan, uint16_t id, uint8_t *data, uint
 
 /* ---------------- 转速滤波参数 ---------------- */
 #define MOTOR_FLT_FS_HZ     1000.0f     /* CAN 反馈 1kHz */
-#define MOTOR_FLT_MA_WIN    6           /* 滑动平均窗口(<=8) */
-#define MOTOR_FLT_LP_FC_HZ  10.0f       /* 一阶低通截止频率 */
+#define MOTOR_FLT_MA_WIN    6           /* 滑动平均窗口(<=8)，低通截止频率 motor_flt_lp_fc 在线可调 */
 
 /* 这几个变量在 Ammo.c 里定义，调试时可以在线改 */
 extern volatile uint8_t motor_flt_ma_en;

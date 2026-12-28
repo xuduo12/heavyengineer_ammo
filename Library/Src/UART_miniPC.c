@@ -12,7 +12,7 @@
 data_miniPC_aim_t   data_miniPC_aim   = {0};
 data_miniPC_state_t data_miniPC_state = {0};
 
-static uint8_t usart1_buf[2][UART_RX_BUF_LENGHT];
+static uint8_t usart1_buf[2][UART_RX_BUF_LEN];
 
 /* 中断与任务共享的就绪标志 / 本次有效字节数（ISR 写、任务读后清） */
 static volatile uint8_t  miniPC_rx_ready[2] = {0, 0};
@@ -53,7 +53,7 @@ static void miniPC_DmaStart(void)
     hdma_usart1_rx.Instance->PAR   = (uint32_t)&(USART1->DR);
     hdma_usart1_rx.Instance->M0AR  = (uint32_t)usart1_buf[0];
     hdma_usart1_rx.Instance->M1AR  = (uint32_t)usart1_buf[1];
-    __HAL_DMA_SET_COUNTER(&hdma_usart1_rx, UART_RX_BUF_LENGHT);
+    __HAL_DMA_SET_COUNTER(&hdma_usart1_rx, UART_RX_BUF_LEN);
     SET_BIT(hdma_usart1_rx.Instance->CR, DMA_SxCR_DBM);
     __HAL_DMA_ENABLE(&hdma_usart1_rx);
 
@@ -168,11 +168,11 @@ void USART1_IRQHandler(void)
     {
         __HAL_UART_CLEAR_PEFLAG(&huart1);
 
-        uint16_t len = (uint16_t)(UART_RX_BUF_LENGHT - __HAL_DMA_GET_COUNTER(huart1.hdmarx));
+        uint16_t len = (uint16_t)(UART_RX_BUF_LEN - __HAL_DMA_GET_COUNTER(huart1.hdmarx));
         uint8_t  buf = (huart1.hdmarx->Instance->CR & DMA_SxCR_CT) ? 1 : 0;
 
         __HAL_DMA_DISABLE(huart1.hdmarx);
-        __HAL_DMA_SET_COUNTER(huart1.hdmarx, UART_RX_BUF_LENGHT);
+        __HAL_DMA_SET_COUNTER(huart1.hdmarx, UART_RX_BUF_LEN);
         if (buf == 0)
             huart1.hdmarx->Instance->CR |= DMA_SxCR_CT;    /* 切到缓冲 1，刚收满的是缓冲 0 */
         else

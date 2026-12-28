@@ -3,16 +3,7 @@
 #include "main.h"
 #include "PID.h"
 
-/* 电机 CAN 反馈 ID */
-#define CAN_chassis_M1_ID       0x201
-#define CAN_chassis_M2_ID       0x202
-#define CAN_chassis_M3_ID       0x203
-#define CAN_chassis_M4_ID       0x204
-#define CAN_YAW_MOTOR_ID        0x205
-#define CAN_PIT_MOTOR_ID        0x206
-#define CAN_TRIGGER_MOTOR_ID    0x207
-
-/* 达妙电机 MIT 协议的量程 */
+/* 达妙电机 MIT 协议量程（motor.c 编解码用；DJ 电机 CAN ID 在 CAN_receive.c 分发） */
 #define DM_P_MIN -12.5f
 #define DM_P_MAX 12.5f
 #define DM_V_MIN -30.0f
