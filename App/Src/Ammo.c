@@ -105,7 +105,7 @@ static const float ammo_set_sign[AMMO_MOTOR_NUM] = {
  * ========================================================================== */
 
 /* ---- 逐发补偿 ---- */
-volatile uint8_t  ammo_comp_en        = 1;      /* 1=开启逐发补偿，0=关闭 */
+volatile uint8_t  ammo_comp_en        = 0;      /* 1=开启逐发补偿，0=关闭 */
 volatile float    ammo_comp_step[AMMO_MOTOR_NUM] = {-2.0f, -2.0f, -2.0f, -2.0f, -2.0f, -2.0f}; /* 每发增量(rpm) */
 volatile float    ammo_comp_max[AMMO_MOTOR_NUM]  = {500.0f, 500.0f, 500.0f, 500.0f, 500.0f, 500.0f}; /* 补偿限幅(rpm) */
 volatile uint16_t ammo_comp_window_ms = 6000;   /* 多久没发弹就把补偿清零(ms) */
