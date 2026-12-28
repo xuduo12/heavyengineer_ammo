@@ -64,6 +64,14 @@
 #define AIM_FADE_MS        250u         /* 进入自瞄平滑切入时长(ms)，0 为关闭 */
 #define AIM_RELEASE_HOLD_MS 200u        /* 目标标志消失后保持自瞄的防抖时间(ms) */
 
+/* ===== 滑模力控（SMC）开关：1=SMC 自瞄，0=原 MIT 位置环（默认 0，保留原路径便于回退） =====
+ * 离线仿真（tools/smc_vs_mit_sim.py，trace 回归 J_yaw≈0.25, b_yaw≈5.2）：
+ *   yaw 跟踪 RMS 0.27°→0.04°，2N·m/5Hz 扰动 RMS 0.42°→0.06°；pitch 阶跃 0.026°→0.009°
+ * 推荐参数：lam=20, K=6, phi=0.10（yaw/pitch 共用，pitch 积分沿用原门限积分项） */
+#ifndef GIMBAL_AIM_SMC_MODE
+#define GIMBAL_AIM_SMC_MODE   0
+#endif
+
 /* 重力前馈表节点：9 点，起始 0.40 rad，间距 0.10 rad */
 #define GRAV_TAB_N        9
 #define GRAV_TAB_X0       0.40f
@@ -93,6 +101,18 @@ volatile float aim_pitch_int_min  = -2.2f;  /* 负向限幅保证 GRAV+int > -10
 volatile float aim_pitch_int_max  = 3.5f;
 volatile float aim_pitch_int_gate = 0.03f;  /* 超门限冻结积分防过冲 */
 volatile float aim_pitch_int_out  = 0.0f;
+
+/* SMC 参数（全部 online 可调；模型 J/b 来自 trace 回归，只影响名义等效控制项） */
+volatile float aim_smc_lam = 20.0f;         /* 滑模面斜率 λ (1/s) */
+volatile float aim_smc_K   = 6.0f;          /* 切换增益 (Nm) */
+volatile float aim_smc_phi = 0.10f;         /* 边界层厚度 */
+volatile float aim_smc_J   = 0.25f;         /* 惯量估计 kg·m²（yaw） */
+volatile float aim_smc_Jp  = 0.05f;         /* pitch 惯量估计 */
+volatile float aim_smc_b   = 5.2f;          /* 阻尼估计 N·m·s/rad */
+volatile float aim_smc_fc  = 0.30f;         /* 速度反馈一阶低通系数（每拍 200Hz） */
+static float  aim_smc_vel_y = 0.0f, aim_smc_vel_p = 0.0f;
+static float  aim_smc_ref_y = 0.0f, aim_smc_ref_p = 0.0f;
+static uint8_t aim_smc_init = 0;
 
 static uint32_t fade_t0_ms = 0;
 static float fade_from_yaw, fade_from_pitch;
