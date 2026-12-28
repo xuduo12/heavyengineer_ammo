@@ -5,9 +5,9 @@
 #include "VT13_rc_ctrl.h"
 
 data_referee_t data_referee = {0};
-uint8_t usart6_buf[2][USART6_RX_BUF_LENGHT];
+uint8_t usart6_buf[2][USART6_RX_BUF_LEN];
 fifo_s_t uart_referee_fifo;
-uint8_t uart_referee_fifo_buf[UART_REFEREE_FIFO_BUF_LENGTH];
+uint8_t uart_referee_fifo_buf[UART_REFEREE_FIFO_BUF_LEN];
 referee_unpack_data_t referee_unpack_obj;
 
 extern UART_HandleTypeDef huart6;
@@ -22,8 +22,8 @@ extern VT13_RC_ctrl_t VT13_rc_ctrl;
 
 void referee_Init(void)
 {
-    fifo_s_init(&uart_referee_fifo, uart_referee_fifo_buf, UART_REFEREE_FIFO_BUF_LENGTH);
-    uart6_dma_Init(usart6_buf[0], usart6_buf[1], USART6_RX_BUF_LENGHT);
+    fifo_s_init(&uart_referee_fifo, uart_referee_fifo_buf, UART_REFEREE_FIFO_BUF_LEN);
+    uart6_dma_Init(usart6_buf[0], usart6_buf[1], USART6_RX_BUF_LEN);
 }
 
 void referee_unpack_fifo_data(void)
@@ -261,8 +261,8 @@ void USART6_IRQHandler(void)
         if ((huart6.hdmarx->Instance->CR & DMA_SxCR_CT) == RESET)
         {
             __HAL_DMA_DISABLE(huart6.hdmarx);
-            this_time_rx_len = USART6_RX_BUF_LENGHT - __HAL_DMA_GET_COUNTER(huart6.hdmarx);
-            __HAL_DMA_SET_COUNTER(huart6.hdmarx, USART6_RX_BUF_LENGHT);
+            this_time_rx_len = USART6_RX_BUF_LEN - __HAL_DMA_GET_COUNTER(huart6.hdmarx);
+            __HAL_DMA_SET_COUNTER(huart6.hdmarx, USART6_RX_BUF_LEN);
             huart6.hdmarx->Instance->CR |= DMA_SxCR_CT;
             __HAL_DMA_ENABLE(huart6.hdmarx);
             rx_buf = usart6_buf[0];
@@ -270,8 +270,8 @@ void USART6_IRQHandler(void)
         else
         {
             __HAL_DMA_DISABLE(huart6.hdmarx);
-            this_time_rx_len = USART6_RX_BUF_LENGHT - __HAL_DMA_GET_COUNTER(huart6.hdmarx);
-            __HAL_DMA_SET_COUNTER(huart6.hdmarx, USART6_RX_BUF_LENGHT);
+            this_time_rx_len = USART6_RX_BUF_LEN - __HAL_DMA_GET_COUNTER(huart6.hdmarx);
+            __HAL_DMA_SET_COUNTER(huart6.hdmarx, USART6_RX_BUF_LEN);
             huart6.hdmarx->Instance->CR &= ~(DMA_SxCR_CT);
             __HAL_DMA_ENABLE(huart6.hdmarx);
             rx_buf = usart6_buf[1];

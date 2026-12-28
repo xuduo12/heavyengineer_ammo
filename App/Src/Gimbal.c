@@ -46,6 +46,7 @@
 #define PITCH02_F2B_KP     50.0f        /* FRONT2BACK 0x2 位置环 */
 #define PITCH02_F2B_KD     3.0f
 #define YAW_F2B_KP         400.0f
+#define YAW_F2B_KD         0.5f
 #define PITCH02_HOLD_KP    500.0f       /* ZERO / BACK / 过渡态 0x2 保持位 */
 #define PITCH02_HOLD_KD    5.0f
 #define PITCH02_STOW_KP    300.0f       /* FRONT / BACK2FRONT 0x2 位置环 */
@@ -603,7 +604,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 MitCtrl(0x1, PITCH_F2B01_POS,   PITCH_F2B_KP, PITCH_F2B_KD, MIT_TORQ_F2B01);
                 MitCtrl(0x2, PITCH_BACK_POS,    PITCH02_F2B_KP,  PITCH02_F2B_KD, MIT_TORQ_F2B02);
-                MitCtrl(0x3, Gimbal_YawTarget(), YAW_F2B_KP, YAW_FRONT_KD, 0.0f);
+                MitCtrl(0x3, Gimbal_YawTarget(), YAW_F2B_KP, YAW_F2B_KD, 0.0f);
                 if (pos1 > F2B_DONE_POS)
                 {
                     gimbal_mode = GIMBAL_MODE_BACK;

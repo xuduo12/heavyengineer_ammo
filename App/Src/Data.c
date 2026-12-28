@@ -10,9 +10,6 @@
 data_rc_t data_rc;   /* DT7 遥控器数据（摇杆积分、档位状态），Gimbal/Ammo 都读它 */
 extern VT13_data_rc_t VT13_data_rc;   /* VT13 图传遥控数据（VT13_rc_ctrl.c 定义，这里每周期刷新） */
 
-/* 任务周期: 1ms 基准，每 5 拍执行一次(200Hz) */
-#define DATA_TICK_DIV   5
-
 void Data_Task(void const * argument)
 {
     (void)argument;
@@ -24,12 +21,13 @@ void Data_Task(void const * argument)
     data_rc.RC_ctrl = get_remote_control_point();
     VT13_data_rc.VT13_ctrl = &VT13_rc_ctrl;
 
+    const uint8_t tick_div_max = 5;   /* 1ms 基准每 5 拍执行一次 = 200Hz */
     uint8_t tick_div = 0;
     uint8_t mon_div  = 0;
 
     while (1)
     {
-        if (++tick_div < DATA_TICK_DIV)
+        if (++tick_div < tick_div_max)
         {
             osDelay(1);
             continue;

@@ -9,8 +9,8 @@
 
 /* USART6 同时接图传链路的 0310/0311 和 VT13 遥控器, 均为 921600。
  * 必须能装下最大的一帧: 0310 = 5(头) + 2(cmd) + 300(data) + 2(CRC16) = 309 字节 */
-#define USART6_RX_BUF_LENGHT         512
-#define UART_REFEREE_FIFO_BUF_LENGTH 2048
+#define USART6_RX_BUF_LEN         512
+#define UART_REFEREE_FIFO_BUF_LEN 2048
 #define HEADER_SOF 0xA5
 #define REF_PROTOCOL_FRAME_MAX_SIZE         320   /* 0x0310 有 300 字节 data */
 #define REF_PROTOCOL_HEADER_SIZE            sizeof(frame_header_struct_t)  /* 固定 5 字节 */
