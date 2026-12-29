@@ -130,7 +130,7 @@ float pitch_grav_tab[GRAV_TAB_N] = {-1.8757f, -1.0412f, -0.4298f, 0.0751f, 0.653
                                     1.2194f, 1.6460f, 1.9115f, 2.0000f};
 /* 无摩擦轮 CAN 反馈（当前无头负载）专用重力前馈表：标定写入并固化于此；有反馈时才用 pitch_grav_tab */
 float pitch_grav_tab_nofb[GRAV_TAB_N] = {-1.8757f, -1.0412f, -0.4298f, 0.0751f, 0.6535f,
-                                         1.2194f, 1.6460f, 1.9115f, 2.0000f};
+                                          1.2194f, 1.6460f, 1.9115f, 2.0000f};
 volatile uint8_t pitch_grav_tab_en    = 1;
 /* 2026-12-29: 重力补偿跟随摩擦轮 CAN 反馈门控：有摩擦轮反馈才给重力补偿，无反馈重力补偿=0 */
 extern volatile uint32_t ammo_fric_fb_last_ms;
@@ -464,17 +464,17 @@ static uint8_t PitchGravCalStep(float pos, float vel, float tor_fb, float *torq_
         else if (cal_ref > knot + step_v) cal_ref -= step_v;
         else { cal_ref = knot; phase = 1; node_t0 = now; acc_sum = 0.0f; acc_n = 0; }
     }
-    else                /* 到位后须真静止(|vel|<0.02)且采满100帧才记节点；总力矩 tor_fb 即重力平衡力矩，上限放开到9.5Nm */
+    else                /* 到位停稳后采样力矩，2.4s 推进防卡死；采样上限放开到 9.5Nm 防正力矩截断 */
     {
         uint32_t el = now - node_t0;
-        if (el >= 1500u && vel > -0.02f && vel < 0.02f && acc_n < 400)
+        if (el >= 1200u && el < 2400u && vel > -0.03f && vel < 0.03f && acc_n < 300)
         {
             acc_sum += tor_fb;
             acc_n++;
         }
-        if (el >= 2700u && acc_n >= 100)
+        if (el >= 2400u)
         {
-            float val = acc_sum / (float)acc_n;
+            float val = acc_n ? (acc_sum / (float)acc_n) : tor_fb;
             cal_sum[k] += clampf(val, -9.5f, 9.5f);
             cal_cnt[k]++;
             pitch_grav_cal_step++;
@@ -500,7 +500,7 @@ static uint8_t PitchGravCalStep(float pos, float vel, float tor_fb, float *torq_
     }
 
     aim_pitch = cal_ref;
-    *torq_out = 5.0f;   /* 采样辅助正前馈托举，稳态后读取的总力矩 tor_fb 即为该角真实重力负载力矩 */
+    *torq_out = AIM_PITCH_GRAV;   /* 固定前馈下由位置环平衡 */
     return 1;
 }
 #endif
