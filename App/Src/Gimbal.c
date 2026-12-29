@@ -381,7 +381,7 @@ static void Gimbal_AimUpdate(void)
 }
 
 /* pitch 积分力矩前馈：门限内积分并限幅，超门限冻结 */
-volatile float aim_pitch_int_idb  = 0.0025f; /* 积分保持死区(rad，约0.14°)：小于此角保持当前力矩不累加，防平衡点抖动 */
+volatile float aim_pitch_int_idb  = 0.005f;  /* 积分保持死区(rad，约0.29°)：小于此角保持当前力矩不累加，覆盖视觉残晃幅度防积分来回充放 */
 static float PitchIntTorqUpdate(float err)
 {
     if (err > -aim_pitch_int_gate && err < aim_pitch_int_gate &&
