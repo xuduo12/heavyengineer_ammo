@@ -126,8 +126,8 @@ static float fade_from_yaw, fade_from_pitch;
 static uint32_t b2f_t0_ms = 0;      /* BACK2FRONT 过渡开始时刻 */
 static float    b2f_p0, b2f_p1;     /* BACK2FRONT 过渡开始时的 0x1/0x2 角度 */
 
-float pitch_grav_tab[GRAV_TAB_N] = {-6.787f, -6.331f, -6.399f, -6.772f, -7.275f,
-                                    -7.650f, -7.691f, -7.171f, -5.889f};
+float pitch_grav_tab[GRAV_TAB_N] = {-1.8757f, -1.0412f, -0.4298f, 0.0751f, 0.6535f,
+                                    1.2194f, 1.6460f, 1.9115f, 2.0000f};
 volatile uint8_t pitch_grav_tab_en    = 1;
 /* 2026-12-29: 重力补偿跟随摩擦轮 CAN 反馈门控：有摩擦轮反馈才给重力补偿，无反馈重力补偿=0 */
 extern volatile uint32_t ammo_fric_fb_last_ms;
