@@ -573,7 +573,7 @@ void Gimbal_Task(void const * argument)
                 Gimbal_EnableMotors();
                 MitCtrl(0x1, PITCH_FRONT_POS,   PITCH_AIM_KP, PITCH_FRONT_KD, PitchGravLut(PITCH_FRONT_POS));
                 MitCtrl(0x2, PITCH_FRONT02_POS, PITCH02_STOW_KP, PITCH02_STOW_KD, MIT_TORQ_FRONT02);
-                MitCtrl(0x3, Gimbal_YawTarget(), YAW_FRONT_KP, YAW_FRONT_KD, 0.0f);
+                MitCtrl(0x3, 0.19131f, YAW_FRONT_KP, YAW_FRONT_KD, 0.0f);
                 if (status != last_status)
                 {
                     if (status == 1)      gimbal_mode = GIMBAL_MODE_FRONT2BACK;
@@ -681,7 +681,7 @@ void Gimbal_Task(void const * argument)
                     MitCtrl(0x1, tgt0, PITCH_AIM_KP, PITCH_FRONT_KD, PitchGravLut(tgt0));
                     MitCtrl(0x2, tgt1, PITCH02_STOW_KP, PITCH02_STOW_KD, MIT_TORQ_FRONT02);
                 }
-                MitCtrl(0x3, 0.18406f, YAW_FRONT_KP, YAW_FRONT_KD, 0.0f);
+                MitCtrl(0x3, 0.19131f, YAW_FRONT_KP, YAW_FRONT_KD, 0.0f);
                 if (pos1 < B2F_DONE_POS ||
                     fabsf(data_motor.Pit_motor_measure[0].pos - PITCH_FRONT_POS) < 0.02f)
                 {
