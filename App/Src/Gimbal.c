@@ -26,6 +26,7 @@
 #define PITCH_BACK_POS     1.25f        /* 0x2 后向档位固定目标 */
 #define PITCH_F2B01_POS    1.15988f     /* FRONT2BACK 的 0x1 目标 */
 #define B2F_RATE           0.5f         /* BACK2FRONT 过渡目标角斜坡速度(rad/s) */
+#define F2B_RATE           0.35f        /* FRONT2BACK 过渡目标角斜坡速度(rad/s)，改小则翻转更慢（2026-12-29 新增） */
 
 /* 过渡态到位判定门限（看 0x2 电机位置） */
 #define F2B_DONE_POS      1.1f          /* FRONT2BACK: pos1 > 1.1 即到达 BACK */
@@ -79,6 +80,9 @@
 
 /* 限幅宏：先把上下限求值一次，避免三目重复求值 */
 static float clampf(float v, float lo, float hi) { return v > hi ? hi : (v < lo ? lo : v); }
+
+static uint32_t f2b_t0_ms = 0;      /* FRONT2BACK 过渡开始时刻（供目标角斜坡使用） */
+static float    f2b_p0, f2b_p1;     /* FRONT2BACK 过渡开始时的 0x1/0x2 角度 */
 
 extern data_motor_t data_motor;
 extern data_rc_t    data_rc;
@@ -250,6 +254,12 @@ static void Gimbal_OnModeChanged(gimbal_mode_e prev_mode)
         b2f_t0_ms = HAL_GetTick();
         b2f_p0    = data_motor.Pit_motor_measure[0].pos;
         b2f_p1    = data_motor.Pit_motor_measure[1].pos;
+    }
+    if (gimbal_mode == GIMBAL_MODE_FRONT2BACK)
+    {
+        f2b_t0_ms = HAL_GetTick();
+        f2b_p0    = data_motor.Pit_motor_measure[0].pos;
+        f2b_p1    = data_motor.Pit_motor_measure[1].pos;
     }
 #if GIMBAL_USE_AIM
     aim_active       = 0;
@@ -687,8 +697,16 @@ void Gimbal_Task(void const * argument)
             /* FRONT -> BACK 过渡：pos1 > F2B_DONE_POS 完成 */
             case GIMBAL_MODE_FRONT2BACK:
                 Gimbal_EnableMotors();
-                MitCtrl(0x1, PITCH_F2B01_POS,   PITCH_F2B_KP, PITCH_F2B_KD, MIT_TORQ_F2B01);
-                MitCtrl(0x2, PITCH_BACK_POS,    PITCH02_F2B_KP,  PITCH02_F2B_KD, MIT_TORQ_F2B02);
+                {
+                    /* 2026-12-29: 目标角由阶跃改为按 F2B_RATE 匀速斜坡插值（0x1/0x2 同步到位），降低翻转速度；原 KP/KD/前馈不变 */
+                    float span = PITCH_F2B01_POS - f2b_p0;
+                    float u    = (span > 0.05f) ? (F2B_RATE * (float)(HAL_GetTick() - f2b_t0_ms) * 0.001f / span) : 1.0f;
+                    if (u > 1.0f) u = 1.0f;
+                    float tgt0 = f2b_p0 + u * (PITCH_F2B01_POS - f2b_p0);
+                    float tgt1 = f2b_p1 + u * (PITCH_BACK_POS - f2b_p1);
+                    MitCtrl(0x1, tgt0, PITCH_F2B_KP,   PITCH_F2B_KD,   MIT_TORQ_F2B01);
+                    MitCtrl(0x2, tgt1, PITCH02_F2B_KP, PITCH02_F2B_KD, MIT_TORQ_F2B02);
+                }
                 MitCtrl(0x3, Gimbal_YawTarget(), YAW_F2B_KP, YAW_F2B_KD, 0.0f);
                 if (pos1 > F2B_DONE_POS)
                 {
