@@ -26,11 +26,15 @@ extern float aim_yaw, aim_pitch;            /* 当前目标角 */
 extern float aim_start_yaw, aim_start_pitch;/* 进 BACK 时的编码器角 */
 extern float aim_acc_yaw, aim_acc_pitch;    /* 目标相对起点的偏移（调试用） */
 extern volatile float aim_yaw_kp, aim_yaw_kd;             /* yaw 环 KP / KD */
-extern volatile float aim_pitch_kp, aim_pitch_kd;         /* pitch 环 KP / KD */
-extern volatile float aim_pitch_int_ki, aim_pitch_int_min, aim_pitch_int_max; /* pitch 积分增益与限幅 */
-extern volatile float aim_pitch_int_gate, aim_pitch_int_out;                  /* pitch 积分门限与当前输出 */
-extern float pitch_grav_tab[9];                          /* 重力前馈表（0.40~1.20 rad 之间线性插值） */
-extern volatile uint8_t pitch_grav_tab_en;               /* 1=用力矩表，0=用固定值 -7.5 */
+extern volatile float aim_pitch_kp, aim_pitch_kd;         /* pitch 环 KP / KD（kp=500 为达妙 MIT kp 上限；kd=2.8） */
+extern volatile float aim_pitch_int_ki, aim_pitch_int_min, aim_pitch_int_max; /* pitch 积分增益 Nm/(rad·s)（每拍乘 5ms 周期）与限幅(Nm) */
+extern volatile float aim_pitch_int_gate, aim_pitch_int_out;                  /* pitch 积分门限（|err|<gate 才累加/保持）与当前输出 */
+extern volatile float aim_pitch_int_idb;                                      /* pitch 积分保持死区(rad)：|err|<=该值时积分力矩保持不变（不累加） */
+extern float pitch_grav_tab[9];                          /* 有摩擦轮反馈时的重力前馈表（0.82~1.30 rad，9 点等距 0.06 rad，线性插值；表外取端点值） */
+extern float pitch_grav_tab_nofb[9];                     /* 无摩擦轮反馈（无头负载）时的重力前馈表（同节点） */
+extern volatile uint8_t pitch_grav_tab_en;               /* 1=用重力前馈表，0=用固定值 -7.5 Nm */
+extern volatile uint32_t grav_fric_fb_timeout_ms;        /* 摩擦轮 CAN 反馈在线判定的超时(ms)，默认 100 */
+extern volatile uint8_t grav_fric_fb_ok;                 /* 观测：1=摩擦轮反馈在线（走 pitch_grav_tab），0=离线（走 pitch_grav_tab_nofb） */
 extern volatile uint8_t pitch_grav_cal_cmd;              /* 写 1 开始标定，写 2 中止 */
 extern volatile uint8_t pitch_grav_cal_state, pitch_grav_cal_step; /* 状态(0闲/1中/2成/3止)与步号 */
 extern volatile uint8_t pitch_manual_en;                 /* 1=手动指定的 pitch 目标生效 */

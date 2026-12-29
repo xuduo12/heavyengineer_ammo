@@ -32,3 +32,29 @@ V1.3-26.12.10   双板通信整理：原来板间通信散在 8 个文件里（c
                 · 新增文档：docs/架构说明.md、docs/双板通信协议.md。
 
 [2026-11-06 09:26:08] 启用自动同步
+
+V1.3 后续实车调参（2026-12-27 ~ 12-30，未改版本号，均已在实车验证）：
+  发射（App/Src/Ammo.c）
+    · 简化控制：删除多套控制器/状态机，仅保留位置环单发（Kp4500/Ki9000/Kd80）；
+    · 单发门控：fire 仅认上升沿（0→1）启动一发；启动后锁存推完约 3.2 电机圈；
+    · 收尾：掉速确认+0.70 齿 / 1.25 齿硬限 / 1200ms 超时，之后进主动刹车；
+    · 掉速计数阈值 60/25rpm、安静 30ms、最小间隔 650ms、进档空转屏蔽 3900ms；
+    · 推弹目标 -500→-1500rpm；冷却 trig_shot_hold_ms 1500→750→300ms；
+    · 逐发补偿默认关（窗口 6000ms、步长 -2rpm、上限 500）。
+  云台（App/Src/Gimbal.c/.h）
+    · FRONT2BACK 慢速斜坡 F2B_RATE=0.35 rad/s（B2F_RATE=0.5）；
+    · 重力补偿随摩擦轮 CAN 反馈选表：有反馈表 pitch_grav_tab、无反馈表
+      pitch_grav_tab_nofb（两表独立，表外取端点）；标定节点 0.82~1.30 rad（9 点 0.06rad）；
+    · 0x1 pitch 重力前馈重标定（有头/无头各一次，结果固化源码初值）；
+    · pitch 门限积分：aim_pitch_int_ki=50、gate=0.03rad、限幅 [-2.2,+4.0]Nm、
+      保持死区 aim_pitch_int_idb 0.0025→0.005→0.0001（消 0.11° 静差）；
+    · 自瞄增益：aim_pitch_kp/kd=500/2.8、aim_yaw_kp/kd=270/2.0（kp=500 为达妙上限）；
+    · 新增 SMC 滑模力控可选分支（GIMBAL_AIM_SMC_MODE=0 默认 MIT，说明见 docs/SMC_滑模力控说明.md）。
+  系统
+    · Core/Src/can.c 使能 CAN1/CAN2 AutoBusOff；任务栈/内存监控；Link 层保持 V1.3 结构。
+  整理（2026-12-30 06:00）
+    · 新增 docs/{云台控制,发射控制,上位机串口协议,开发与烧录,测试与调参记录}.md，重写 README.md，
+      更新 docs/架构说明.md、使用须知.txt、版本更新.txt；
+    · Gimbal.c/Ammo.c/Gimbal.h/RobotConfig.h/Link.h 注释纠偏（逻辑零改动，重编后 bin 与改前逐字节一致）；
+    · 历史备份/外校参考/调试脚本移入本地 archive/（.gitignore 不推送）；清理仓库历史中的
+      本地工作数据与大文件（旧历史保存在本机 gimbal_backup_20261230_0615/ 与 git_history_all.bundle）。

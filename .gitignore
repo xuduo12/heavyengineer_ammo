@@ -22,3 +22,15 @@ Thumbs.db
 # 调试采集日志与移植参考工程（不纳入版本同步）
 emberprobe-live-*.csv
 自瞄/
+
+# 本地工作区数据 / 归档 / 外校参考（2026-12-30 整理：仅保留在本地，不进入 git 历史）
+.workbuddy/
+archive/
+tools/.bruce_manifest.json
+*.log
+*.jsonl
+*.bak
+*.bak_*
+*.orig
+*.before
+*.after

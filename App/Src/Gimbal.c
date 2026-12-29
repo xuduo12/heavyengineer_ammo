@@ -5,6 +5,12 @@
   * 电机：0x1 = Pit[0] 俯仰(pitch)，0x2 = Pit[1] 俯仰从电机（记角度限制档位），0x3 = Pit[2] 偏航(yaw)。
   * 档位来自遥控器 GIMBAL_RC.status_gimbal（0=停 1=BACK 后向 2=FRONT 前向）。
   * 每 5ms 跑一次（200Hz）；每发一帧 MIT 控制后 osDelay(1)。
+  *
+  * 自瞄模式（GIMBAL_USE_AIM=1）：上位机经 USART1 以绝对角（rad，编码器坐标）下发 yaw/pitch
+  * 与 fire 请求（协议见 Library/Inc/UART_miniPC.h）。BACK 档识别到装甲板后平滑切入自瞄，
+  * 位置环为 MIT 位置控制（kp/kd + 重力前馈 LUT + pitch 门限积分）；编译/运行时可选 SMC 滑模
+  * 力控（aim_smc_en）。本文件只消费上位机下发的 fire 请求；真正推弹门控在 Ammo.c。
+  * 文档：docs/云台控制.md（控制链路/参数/标定/安全限位）。
   */
 #include "Gimbal.h"
 #include "cmsis_os.h"
@@ -73,7 +79,9 @@
 #define GIMBAL_AIM_SMC_MODE   0
 #endif
 
-/* 重力前馈表节点：9 点，起始 0.82 rad，间距 0.06 rad（覆盖当前 0x1 机械行程 0.8019~1.347 rad，防旧 0.40 起点超限中止标定） */
+/* 重力前馈表节点：9 点，起始 0.82 rad，间距 0.06 rad，覆盖 0.82~1.30 rad
+ * （覆盖当前 0x1 机械行程 0.8019~1.347 rad；2026-12-30 由旧 X0=0.40 改来，旧表在行程下限
+ * 超限导致标定中止）。有/无摩擦轮反馈各一张表，见 GravFricFbOk()。 */
 #define GRAV_TAB_N        9
 #define GRAV_TAB_X0       0.82f
 #define GRAV_TAB_DX       0.06f
@@ -132,11 +140,13 @@ float pitch_grav_tab[GRAV_TAB_N] = {-1.8757f, -1.0412f, -0.4298f, 0.0751f, 0.653
 float pitch_grav_tab_nofb[GRAV_TAB_N] = {3.2440f, 4.8159f, 5.8931f, 6.6460f, 7.2048f,
                                          5.3067f, 1.2681f, -2.3184f, -7.6996f};
 volatile uint8_t pitch_grav_tab_en    = 1;
-/* 2026-12-29: 重力补偿跟随摩擦轮 CAN 反馈门控：有摩擦轮反馈才给重力补偿，无反馈重力补偿=0 */
+/* 重力补偿随摩擦轮 CAN 反馈选表：100ms 内收到过任一摩擦轮反馈(0x201~0x206)走有头表 pitch_grav_tab，
+ * 否则走无头表 pitch_grav_tab_nofb（两表都继续给重力补偿，不再置 0）。
+ * 反馈时间戳/计数在 CAN_receive.c 的接收中断里刷新。 */
 extern volatile uint32_t ammo_fric_fb_last_ms;
 extern volatile uint32_t ammo_fric_fb_cnt;
 volatile uint32_t grav_fric_fb_timeout_ms = 100;  /* 超过该时长未收到摩擦轮 CAN 反馈视为离线(ms) */
-volatile uint8_t  grav_fric_fb_ok         = 0;   /* 观测用：1=摩擦轮反馈在线(给重力补偿)，0=离线(重力补偿置0) */
+volatile uint8_t  grav_fric_fb_ok         = 0;   /* 观测用：1=摩擦轮反馈在线(有头表)，0=离线(无头表) */
 
 static uint8_t GravFricFbOk(void)
 {
@@ -380,8 +390,10 @@ static void Gimbal_AimUpdate(void)
     aim_acc_pitch = aim_pitch - aim_start_pitch;
 }
 
-/* pitch 积分力矩前馈：门限内积分并限幅，超门限冻结 */
-volatile float aim_pitch_int_idb  = 0.0001f;  /* 积分保持死区(rad，约0.29°)：小于此角保持当前力矩不累加，覆盖视觉残晃幅度防积分来回充放 */
+/* pitch 积分力矩前馈：|err|<gate 才工作，|err|>idb 时按 ki*err*dt 累加并限幅，其余情况保持当前输出不累加。
+ * idb（积分保持死区）2026-12-30 04:50 由 0.005 改为 0.0001 rad（≈0.0057°）：
+ * 0.005 rad(0.29°) 会把 0.11° 级静差完全冻在门外，改小后门限积分可消静差。 */
+volatile float aim_pitch_int_idb  = 0.0001f;
 static float PitchIntTorqUpdate(float err)
 {
     if (err > -aim_pitch_int_gate && err < aim_pitch_int_gate &&

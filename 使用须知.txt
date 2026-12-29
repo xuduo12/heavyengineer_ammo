@@ -1,10 +1,16 @@
-1.使用前请确保环境配置正确。若环境无误，该工程打开后直接使用make all指令可正常编译。
-2.本工程CAN接收中断函数中关于CAN1和CAN2相关信息均已删除，使用前请重新添加。该函数在CAN_receive.c中可以找到。禁止出现冗余ID。
-  （板间通信已在中断里接好一行：Link_RxIsr(...)。新增电机仍然照旧在这里加 case，不需要动 Link/ 目录。）
-3.关于data_motor_t结构体，该结构体为整车电机反馈值结构体。使用时确保根据整车电机型号及位置进行修改。禁止出现冗余电机ID。
-4.本工程App中有关Ammo、Gimbal、Chassis部分均已清除，请使用者根据需求重新编写。
-
+1.使用前请确保环境配置正确。若环境无误，该工程打开后直接使用 make -j8（或 make all）指令可正常编译。
+  工具链、烧录与改前留档规范见 docs/开发与烧录.md。
+2.本工程 CAN 接收中断函数在 Library/Src/CAN_receive.c：
+  - CAN1：0x201~0x206 摩擦轮反馈（并在中断里刷新 ammo_fric_fb_last_ms / ammo_fric_fb_cnt）；
+  - CAN2：0x207 拨盘、0x11/0x12/0x13 云台三台达妙电机；板间通信在中断里接好一行 Link_RxIsr(...)；
+  - 新增电机仍照旧在这里加 case，不需要动 Link/ 目录；禁止出现冗余 ID。
+3.关于 data_motor_t 结构体（Library/Inc/motor.h），为整车电机反馈值结构体。使用时确保按整车电机型号及位置修改；禁止冗余电机 ID。
+  注意 Pit_motor_measure[2] 实际是 Yaw 电机（0x13），历史命名未改；Yaw_motor_measure 字段未使用。
+4.本工程 App/ 中已包含本队实现的云台（Gimbal.c/.h：自瞄/MIT/SMC/重力 LUT/标定）与发射（Ammo.c/.h：摩擦轮/拨盘单发门控/掉速/刹车），Chassis.c/.h 为占位。
+  结构与参数说明见 README.md、docs/云台控制.md、docs/发射控制.md。
 5.板间通信已统一到 Link/ 目录，对外只暴露 Link.h：
   Link_Init() / Link_Service(now) / Link_Update(now) / Link_Input_*(...)
   改接线、节点号、CAN ID 只需要改 Link/Inc/LinkConfig.h 一个文件。
   详见 docs/架构说明.md 与 docs/双板通信协议.md。
+6.ROBOT_MOTOR_OUTPUT_ENABLED（Library/Inc/RobotConfig.h，当前 0）只是 Link 状态位/故障位开关，不拦截电机 CAN 帧；详见 README 第 9 节第 5 条。
+7.上位机串口协议（USART1 14B 帧）见 docs/上位机串口协议.md。
