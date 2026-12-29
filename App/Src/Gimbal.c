@@ -129,8 +129,8 @@ static float    b2f_p0, b2f_p1;     /* BACK2FRONT 过渡开始时的 0x1/0x2 角
 float pitch_grav_tab[GRAV_TAB_N] = {-1.8757f, -1.0412f, -0.4298f, 0.0751f, 0.6535f,
                                     1.2194f, 1.6460f, 1.9115f, 2.0000f};
 /* 无摩擦轮 CAN 反馈（当前无头负载）专用重力前馈表：标定写入并固化于此；有反馈时才用 pitch_grav_tab */
-float pitch_grav_tab_nofb[GRAV_TAB_N] = {-1.8757f, -1.0412f, -0.4298f, 0.0751f, 0.6535f,
-                                          1.2194f, 1.6460f, 1.9115f, 2.0000f};
+float pitch_grav_tab_nofb[GRAV_TAB_N] = {3.2440f, 4.8159f, 5.8931f, 6.6460f, 7.2048f,
+                                         5.3067f, 1.2681f, -2.3184f, -7.6996f};
 volatile uint8_t pitch_grav_tab_en    = 1;
 /* 2026-12-29: 重力补偿跟随摩擦轮 CAN 反馈门控：有摩擦轮反馈才给重力补偿，无反馈重力补偿=0 */
 extern volatile uint32_t ammo_fric_fb_last_ms;
