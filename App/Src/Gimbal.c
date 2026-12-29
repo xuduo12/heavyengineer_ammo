@@ -100,9 +100,9 @@ volatile float aim_yaw_kp         = 250.0f;
 volatile float aim_yaw_kd         = 2.2f;
 volatile float aim_pitch_kp       = 500.0f;
 volatile float aim_pitch_kd       = 2.8f;
-volatile float aim_pitch_int_ki   = 50.0f;   /* 0 = 关闭积分（23:48 曾被调至 100 导致积分 1s 内打满限幅、力矩过冲，现回 40） */
+volatile float aim_pitch_int_ki   = 50.0f;   /* 0 = 关闭积分 */
 volatile float aim_pitch_int_min  = -2.2f;  /* 负向限幅保证 GRAV+int > -10 Nm */
-volatile float aim_pitch_int_max  = 3.5f;
+volatile float aim_pitch_int_max  = 4.0f;
 volatile float aim_pitch_int_gate = 0.03f;  /* 超门限冻结积分防过冲 */
 volatile float aim_pitch_int_out  = 0.0f;
 
