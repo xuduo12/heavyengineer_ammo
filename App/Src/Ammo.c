@@ -57,10 +57,10 @@
  * 60mm 轮、弹速 15m/s 时基准约 4774rpm；一级(ammo1)比二级(ammo2)慢 500，每级 up 比左右快 200。 */
 #define AMMO2UP_WHEEL_RPM       4074.6f
 #define AMMO2LEFT_WHEEL_RPM     4074.6f
-#define AMMO2RIGHT_WHEEL_RPM    4074.6f
-#define AMMO1UP_WHEEL_RPM       4374.6f
-#define AMMO1LEFT_WHEEL_RPM     4374.6f
-#define AMMO1RIGHT_WHEEL_RPM    4374.6f
+#define AMMO2RIGHT_WHEEL_RPM    4174.6f
+#define AMMO1UP_WHEEL_RPM       374.6f
+#define AMMO1LEFT_WHEEL_RPM     3974.6f
+#define AMMO1RIGHT_WHEEL_RPM    3974.6f
 
 #define AMMO2UP_WHEEL_DIR       1.0f
 #define AMMO2LEFT_WHEEL_DIR    (-1.0f)
