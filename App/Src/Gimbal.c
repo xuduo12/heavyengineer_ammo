@@ -703,10 +703,11 @@ void Gimbal_Task(void const * argument)
                     float u    = (span > 0.05f) ? (F2B_RATE * (float)(HAL_GetTick() - f2b_t0_ms) * 0.001f / span) : 1.0f;
                     if (u > 1.0f) u = 1.0f;
                     float tgt0 = f2b_p0 + u * (PITCH_F2B01_POS - f2b_p0);
+                    float tgt1 = f2b_p1 + u * (PITCH_BACK_POS - f2b_p1);
                     MitCtrl(0x1, tgt0, PITCH_F2B_KP,   PITCH_F2B_KD,   MIT_TORQ_F2B01);
-                    MitCtrl(0x2, 0.18406f, PITCH02_F2B_KP, PITCH02_F2B_KD, MIT_TORQ_F2B02);
+                    MitCtrl(0x2, tgt1, PITCH02_F2B_KP, PITCH02_F2B_KD, MIT_TORQ_F2B02);
                 }
-                MitCtrl(0x3, Gimbal_YawTarget(), YAW_F2B_KP, YAW_F2B_KD, 0.0f);
+                MitCtrl(0x3, 0.18406f, YAW_F2B_KP, YAW_F2B_KD, 0.0f);
                 if (pos1 > F2B_DONE_POS)
                 {
                     gimbal_mode = GIMBAL_MODE_BACK;
