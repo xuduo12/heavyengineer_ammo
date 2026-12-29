@@ -707,7 +707,7 @@ void Gimbal_Task(void const * argument)
                     MitCtrl(0x1, tgt0, PITCH_F2B_KP,   PITCH_F2B_KD,   MIT_TORQ_F2B01);
                     MitCtrl(0x2, tgt1, PITCH02_F2B_KP, PITCH02_F2B_KD, MIT_TORQ_F2B02);
                 }
-                MitCtrl(0x3, 0.18406f, YAW_F2B_KP, YAW_F2B_KD, 0.0f);
+                MitCtrl(0x3, 0.19131f, YAW_F2B_KP, YAW_F2B_KD, 0.0f);
                 if (pos1 > F2B_DONE_POS)
                 {
                     gimbal_mode = GIMBAL_MODE_BACK;
