@@ -12,8 +12,8 @@
   * 二、发射档位（遥控器 GIMBAL_RC.status_ammo）
   *   0 = 停转；2 = 同 0（预留）；1 = 发射：
   *     · 摩擦轮先空转 WHEEL_SPINUP_MS(4000ms)，这段时间拨盘不动；
-  *     · 之后进入视觉 fire 单发门控：fire 从 0 变 1（上升沿）且距上一发收尾满
-  *       trig_shot_hold_ms(1500ms) 才推一发；一次 fire 只打一发（fire 持续高电平不会连发）；
+ *     · 之后进入视觉 fire 单发门控：fire 从 0 变 1（上升沿）且距上一发收尾满
+ *       trig_shot_hold_ms(默认500ms, 2026-12-29 由1500改来, 使总周期约0.77s) 才推一发；一次 fire 只打一发（fire 持续高电平不会连发）；
  *     · 推弹中锁存：掉速确认弹打出且推程达 trig_stop_tooth(0.70) 齿即收尾；
  *       未掉速时推满 1.25 齿或超时 trig_shot_max_push_ms(1200ms) 兜底收尾；
   *     · 收尾后先主动刹车（按转速反向给电流）把惯性刹停，再全零停机，停满冷却时间；
@@ -157,7 +157,7 @@ static uint8_t  trig_pos_ref_valid = 0;         /* 0=下次进位置环把参考
 static float    trig_pos_iout     = 0.0f;       /* 位置积分项电流 */
 
 /* ---- 单发门控/收尾状态 ---- */
-volatile uint16_t trig_shot_hold_ms     = 1500;     /* 两发间隔(ms)，收尾后停满这么久才允许下一发 */
+volatile uint16_t trig_shot_hold_ms     = 300;      /* 两发间隔(ms)，收尾后停满这么久才允许下一发；500ms 时总周期≈推进0.17+刹车0.1+冷却0.5≈0.77s（目标0.75~1s一发），且>计数门限650ms */
 volatile uint16_t trig_shot_max_push_ms = 1200;     /* 单发最长推进时间(ms)，超时强制收尾 */
 volatile float    trig_stop_tooth       = 0.70f;    /* 掉弹确认后推程达到该齿数比例即收尾，减少过推带双发 */
 volatile float    trig_fire_push_rpm    = -1500.0f; /* 推弹目标转速(电机 rpm，负=拨弹方向)：一齿约 128ms */
