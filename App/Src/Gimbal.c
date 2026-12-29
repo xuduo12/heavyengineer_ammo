@@ -128,6 +128,9 @@ static float    b2f_p0, b2f_p1;     /* BACK2FRONT 过渡开始时的 0x1/0x2 角
 
 float pitch_grav_tab[GRAV_TAB_N] = {-1.8757f, -1.0412f, -0.4298f, 0.0751f, 0.6535f,
                                     1.2194f, 1.6460f, 1.9115f, 2.0000f};
+/* 无摩擦轮 CAN 反馈（当前无头负载）专用重力前馈表：标定写入并固化于此；有反馈时才用 pitch_grav_tab */
+float pitch_grav_tab_nofb[GRAV_TAB_N] = {-1.8757f, -1.0412f, -0.4298f, 0.0751f, 0.6535f,
+                                         1.2194f, 1.6460f, 1.9115f, 2.0000f};
 volatile uint8_t pitch_grav_tab_en    = 1;
 /* 2026-12-29: 重力补偿跟随摩擦轮 CAN 反馈门控：有摩擦轮反馈才给重力补偿，无反馈重力补偿=0 */
 extern volatile uint32_t ammo_fric_fb_last_ms;
@@ -391,14 +394,14 @@ static float PitchIntTorqUpdate(float err)
 /* 按目标 pitch 角查重力前馈表（线性插值，表外取端点值不外推） */
 static float PitchGravLut(float pos)
 {
-    if (!GravFricFbOk()) return 0.0f;   /* 无摩擦轮 CAN 反馈：重力补偿为 0（FRONT/自瞄/手动/BACK2FRONT 共用此函数） */
     if (!pitch_grav_tab_en) return AIM_PITCH_GRAV;
+    const float *tab = GravFricFbOk() ? pitch_grav_tab : pitch_grav_tab_nofb;  /* 无摩擦轮信号自动用无头标定表 */
     float f = (pos - GRAV_TAB_X0) / GRAV_TAB_DX;
     int i = (int)f;
-    if (i < 0) return pitch_grav_tab[0];
-    if (i >= GRAV_TAB_N - 1) return pitch_grav_tab[GRAV_TAB_N - 1];
+    if (i < 0) return tab[0];
+    if (i >= GRAV_TAB_N - 1) return tab[GRAV_TAB_N - 1];
     float u = f - (float)i;
-    return pitch_grav_tab[i] * (1.0f - u) + pitch_grav_tab[i + 1] * u;
+    return tab[i] * (1.0f - u) + tab[i + 1] * u;
 }
 
 /* 标定收尾或中止时复位状态：清积分并从当前位置做 0.25 s 平滑交还 */
@@ -486,7 +489,7 @@ static uint8_t PitchGravCalStep(float pos, float vel, float tor_fb, float *torq_
                 {
                     float v = (i == 0 || i == GRAV_TAB_N - 1)
                             ? avg[i] : (0.25f * avg[i - 1] + 0.5f * avg[i] + 0.25f * avg[i + 1]);
-                    pitch_grav_tab[i] = clampf(v, -9.5f, 2.0f);
+                    pitch_grav_tab_nofb[i] = clampf(v, -9.5f, 2.0f);   /* 本流程标定无摩擦轮/无头负载表 */
                 }
                 PitchGravCalExit(2, now, pos);
                 aim_pitch = cal_ref;
@@ -640,13 +643,7 @@ void Gimbal_Task(void const * argument)
                 {
                     Gimbal_AimUpdate();
                     float p_torq;
-                    if (!GravFricFbOk())
-                    {
-                        /* 无摩擦轮 CAN 反馈：重力前馈与积分补偿一并置 0，防积分顶重力及恢复瞬间力矩突跳 */
-                        aim_pitch_int_out = 0.0f;
-                        p_torq = 0.0f;
-                    }
-                    else if (!PitchGravCalStep(data_motor.Pit_motor_measure[0].pos,
+                    if (!PitchGravCalStep(data_motor.Pit_motor_measure[0].pos,
                                                data_motor.Pit_motor_measure[0].vel,
                                                data_motor.Pit_motor_measure[0].tor, &p_torq))
                     {
@@ -698,17 +695,8 @@ void Gimbal_Task(void const * argument)
                     SetPitchStickDeg(off_deg);   /* 钳回积分量，防止无限累积 */
                     man_pitch_target = back_pos0 + off_deg * DEG2RAD;
                     man_yaw_target   = Gimbal_YawTarget();
-                    float p_torq;
-                    if (!GravFricFbOk())
-                    {
-                        aim_pitch_int_out = 0.0f;
-                        p_torq = 0.0f;   /* 无摩擦轮 CAN 反馈：手动模式重力补偿同样为 0 */
-                    }
-                    else
-                    {
-                        p_torq = PitchGravLut(man_pitch_target) + man_pitch_torq
-                               + PitchIntTorqUpdate(man_pitch_target - data_motor.Pit_motor_measure[0].pos);
-                    }
+                    float p_torq = PitchGravLut(man_pitch_target) + man_pitch_torq
+                                 + PitchIntTorqUpdate(man_pitch_target - data_motor.Pit_motor_measure[0].pos);
                     MitCtrl(0x1, man_pitch_target, man_pitch_kp, man_pitch_kd, p_torq);
                     MitCtrl(0x2, PITCH_BACK_POS,   PITCH02_HOLD_KP,  PITCH02_HOLD_KD, MIT_TORQ_BACK02);
                     MitCtrl(0x3, man_yaw_target,   man_yaw_kp,   man_yaw_kd, 0.0f);
