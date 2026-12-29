@@ -671,7 +671,7 @@ void Gimbal_Task(void const * argument)
                     MitCtrl(0x1, tgt0, PITCH_AIM_KP, PITCH_FRONT_KD, PitchGravLut(tgt0));
                     MitCtrl(0x2, tgt1, PITCH02_STOW_KP, PITCH02_STOW_KD, MIT_TORQ_FRONT02);
                 }
-                MitCtrl(0x3, 0.14668f, YAW_FRONT_KP, YAW_FRONT_KD, 0.0f);
+                MitCtrl(0x3, 0.18406f, YAW_FRONT_KP, YAW_FRONT_KD, 0.0f);
                 if (pos1 < B2F_DONE_POS ||
                     fabsf(data_motor.Pit_motor_measure[0].pos - PITCH_FRONT_POS) < 0.02f)
                 {
