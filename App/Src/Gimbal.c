@@ -490,6 +490,7 @@ static uint8_t PitchGravCalStep(float pos, float vel, float tor_fb, float *torq_
                     float v = (i == 0 || i == GRAV_TAB_N - 1)
                             ? avg[i] : (0.25f * avg[i - 1] + 0.5f * avg[i] + 0.25f * avg[i + 1]);
                     pitch_grav_tab_nofb[i] = clampf(v, -9.5f, 9.5f);   /* 本流程标定无摩擦轮/无头负载表 */
+                }
                 PitchGravCalExit(2, now, pos);
                 aim_pitch = cal_ref;
                 *torq_out = PitchGravLut(pos);
