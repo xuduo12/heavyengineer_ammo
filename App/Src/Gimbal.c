@@ -97,7 +97,7 @@ float aim_start_yaw, aim_start_pitch;
 float aim_acc_yaw, aim_acc_pitch;
 
 volatile float aim_yaw_kp         = 280.0f;
-volatile float aim_yaw_kd         = 2.5f;
+volatile float aim_yaw_kd         = 2.0f;
 volatile float aim_pitch_kp       = 500.0f;
 volatile float aim_pitch_kd       = 3.5f;
 volatile float aim_pitch_int_ki   = 50.0f;  /* 0 = 关闭积分 */
