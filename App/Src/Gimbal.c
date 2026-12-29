@@ -21,7 +21,7 @@
 #define YAW_POS_MIN       (-0.74865f)   /* 0x3 右侧极限 */
 #define YAW_POS_MAX       1.0523f      /* 0x3 左侧极限 */
 
-#define PITCH_FRONT_POS    (-0.01048f)  /* FRONT / BACK2FRONT 的 0x1 目标 */
+#define PITCH_FRONT_POS    (-0.02232f)  /* FRONT / BACK2FRONT 的 0x1 目标 */
 #define PITCH_FRONT02_POS  (-0.00858f)  /* FRONT / BACK2FRONT 的 0x2 目标 */
 #define PITCH_BACK_POS     1.25f        /* 0x2 后向档位固定目标 */
 #define PITCH_F2B01_POS    1.15988f     /* FRONT2BACK 的 0x1 目标 */
