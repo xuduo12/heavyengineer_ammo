@@ -5,6 +5,9 @@ extern data_motor_t data_motor;
 extern volatile uint32_t gimbal_fb_cnt[3];   /* Gimbal.c 的达妙反馈计数（上电等待反馈用） */
 extern CAN_HandleTypeDef hcan1;
 extern CAN_HandleTypeDef hcan2;
+/* 摩擦轮 CAN 反馈在线判据：每收到一帧 0x201~0x206 刷新时刻并计数（Gimbal.c 用） */
+volatile uint32_t ammo_fric_fb_last_ms = 0;
+volatile uint32_t ammo_fric_fb_cnt     = 0;
 void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
 {
     CAN_RxHeaderTypeDef rx_header;
@@ -17,6 +20,11 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
     Link_RxIsr(hcan == &hcan1 ? 1U : 2U, (uint16_t)rx_header.StdId, rx_data, (size_t)rx_header.DLC, HAL_GetTick());
     if(hcan == &hcan1)
     {//回去的id按照实际修改
+        if (rx_header.StdId >= 0x201u && rx_header.StdId <= 0x206u)
+        {
+            ammo_fric_fb_last_ms = HAL_GetTick();
+            ammo_fric_fb_cnt++;
+        }
         switch (rx_header.StdId)
         {
             case 0x201: DJ_motor_fbdata(&data_motor.Ammo_motor_measure[0], rx_data); break;	
