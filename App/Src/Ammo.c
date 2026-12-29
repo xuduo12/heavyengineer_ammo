@@ -142,7 +142,7 @@ static TickType_t rearm_quiet_since   = 0;      /* 掉幅开始回落的时刻 *
 static uint8_t    shot_armed          = 1;      /* 1=可以数下一发，0=等回落后再武装 */
 
 /* ---- 拨盘位置环参数 ---- */
-volatile float    trig_pos_kp       = 3600.0f;  /* 位置比例增益（电流/圈误差） */
+volatile float    trig_pos_kp       = 4500.0f;  /* 位置比例增益（电流/圈误差） */
 volatile float    trig_pos_ki       = 9000.0f;  /* 位置积分增益（电流/(圈·秒)） */
 volatile float    trig_pos_kd       = 80.0f;    /* 速度阻尼（电流/rpm），抑制推弹转速波动 */
 volatile float    trig_pos_imax     = 15000.0f; /* 积分项电流上限 */
