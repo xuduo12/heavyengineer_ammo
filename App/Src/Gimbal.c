@@ -24,7 +24,7 @@
 #define PITCH_FRONT_POS    (-0.01048f)  /* FRONT / BACK2FRONT 的 0x1 目标 */
 #define PITCH_FRONT02_POS  (-0.00858f)  /* FRONT / BACK2FRONT 的 0x2 目标 */
 #define PITCH_BACK_POS     1.25f        /* 0x2 后向档位固定目标 */
-#define PITCH_F2B01_POS    1.15988f     /* FRONT2BACK 的 0x1 目标 */
+#define PITCH_F2B01_POS    1.25f     /* FRONT2BACK 的 0x1 目标 */
 #define B2F_RATE           0.5f         /* BACK2FRONT 过渡目标角斜坡速度(rad/s) */
 #define F2B_RATE           0.35f        /* FRONT2BACK 过渡目标角斜坡速度(rad/s)，改小则翻转更慢（2026-12-29 新增） */
 
