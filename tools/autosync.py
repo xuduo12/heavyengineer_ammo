@@ -52,6 +52,8 @@ WATCH_EXT = {
 IGNORE_DIRS = {
     ".git", "build", ".agents", ".dsh", ".vscode",
     "__pycache__", ".idea", "node_modules",
+    # 2026-12-30 整理：本地归档/工作区数据（已 .gitignore，体积大，不参与同步扫描）
+    "archive", ".workbuddy",
 }
 
 
