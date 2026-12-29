@@ -55,9 +55,9 @@
 /* 日常常改参数：摩擦轮目标转速(rpm)与转向（+1 同电机正向，-1 反向）
  * 下标：[0]ammo2up [1]ammo2left [2]ammo2right [3]ammo1up(检测用) [4]ammo1left [5]ammo1right
  * 60mm 轮、弹速 15m/s 时基准约 4774rpm；一级(ammo1)比二级(ammo2)慢 500，每级 up 比左右快 200。 */
-#define AMMO2UP_WHEEL_RPM       4574.6f
-#define AMMO2LEFT_WHEEL_RPM     4574.6f
-#define AMMO2RIGHT_WHEEL_RPM    4574.6f
+#define AMMO2UP_WHEEL_RPM       4074.6f
+#define AMMO2LEFT_WHEEL_RPM     4074.6f
+#define AMMO2RIGHT_WHEEL_RPM    4074.6f
 #define AMMO1UP_WHEEL_RPM       4374.6f
 #define AMMO1LEFT_WHEEL_RPM     4374.6f
 #define AMMO1RIGHT_WHEEL_RPM    4374.6f
