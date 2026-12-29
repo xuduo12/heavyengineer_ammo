@@ -17,7 +17,7 @@
 
 /* 机械限位与固定目标位置（弧度） */
 #define PITCH_POS_MIN     0.27829f      /* 0x1 位置下限 */
-#define PITCH_POS_MAX     1.32734f      /* 0x1 位置上限 */
+#define PITCH_POS_MAX     1.34718f      /* 0x1 位置上限 */
 #define YAW_POS_MIN       (-0.74865f)   /* 0x3 右侧极限 */
 #define YAW_POS_MAX       1.0523f      /* 0x3 左侧极限 */
 
