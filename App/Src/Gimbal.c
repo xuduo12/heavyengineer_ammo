@@ -92,10 +92,10 @@ float aim_yaw, aim_pitch;
 float aim_start_yaw, aim_start_pitch;
 float aim_acc_yaw, aim_acc_pitch;
 
-volatile float aim_yaw_kp         = 320.0f;
+volatile float aim_yaw_kp         = 400.0f;
 volatile float aim_yaw_kd         = 2.5f;
-volatile float aim_pitch_kp       = 340.0f;
-volatile float aim_pitch_kd       = 4.0f;
+volatile float aim_pitch_kp       = 400.0f;
+volatile float aim_pitch_kd       = 3.5f;
 volatile float aim_pitch_int_ki   = 40.0f;  /* 0 = 关闭积分 */
 volatile float aim_pitch_int_min  = -2.2f;  /* 负向限幅保证 GRAV+int > -10 Nm */
 volatile float aim_pitch_int_max  = 3.5f;

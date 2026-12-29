@@ -123,9 +123,9 @@ volatile float   motor_flt_lp_fc    = 10.0f;    /* 低通截止频率(Hz) */
 pid_type_def ammo_vel_pid[AMMO_WHEEL_NUM];
 fp32 ammo2up_PID[3]    = {1.8f, 0.01f, 0.2f};
 fp32 ammo2left_PID[3]  = {1.8f, 0.01f, 0.2f};
-fp32 ammo2right_PID[3] = {1.8f, 0.01f, 0.2f};
-fp32 ammo1up_PID[3]    = {1.8f, 0.01f, 0.2f};
-fp32 ammo1left_PID[3]  = {1.8f, 0.01f, 0.2f};
+fp32 ammo2right_PID[3] = {2f, 0.01f, 0.2f};
+fp32 ammo1up_PID[3]    = {2.0f, 0.01f, 0.2f};
+fp32 ammo1left_PID[3]  = {2.0f, 0.01f, 0.2f};
 fp32 ammo1right_PID[3] = {1.8f, 0.01f, 0.2f};
 
 float    ammo_speed_lpf[AMMO_WHEEL_NUM] = {0};  /* 滤波后转速(rpm) */
