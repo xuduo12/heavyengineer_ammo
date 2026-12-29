@@ -73,10 +73,10 @@
 #define GIMBAL_AIM_SMC_MODE   0
 #endif
 
-/* 重力前馈表节点：9 点，起始 0.40 rad，间距 0.10 rad */
+/* 重力前馈表节点：9 点，起始 0.82 rad，间距 0.06 rad（覆盖当前 0x1 机械行程 0.8019~1.347 rad，防旧 0.40 起点超限中止标定） */
 #define GRAV_TAB_N        9
-#define GRAV_TAB_X0       0.40f
-#define GRAV_TAB_DX       0.10f
+#define GRAV_TAB_X0       0.82f
+#define GRAV_TAB_DX       0.06f
 
 /* 限幅宏：先把上下限求值一次，避免三目重复求值 */
 static float clampf(float v, float lo, float hi) { return v > hi ? hi : (v < lo ? lo : v); }
@@ -601,6 +601,25 @@ void Gimbal_Task(void const * argument)
              * 拨杆 2 走 BACK2FRONT，0 回 ZERO。 */
             case GIMBAL_MODE_BACK:
                 Gimbal_EnableMotors();
+                /* 独立重力标定入口（2026-12-30）：无需锁板进入 aim_active，也不受摩擦轮 CAN 门控拦截 */
+                if (pitch_grav_cal_cmd == 1 || pitch_grav_cal_state == 1)
+                {
+                    float p_torq_cal = AIM_PITCH_GRAV;
+                    aim_pitch_int_out = 0.0f;
+                    PitchGravCalStep(data_motor.Pit_motor_measure[0].pos,
+                                     data_motor.Pit_motor_measure[0].vel,
+                                     data_motor.Pit_motor_measure[0].tor, &p_torq_cal);
+                    MitCtrl(0x1, aim_pitch, aim_pitch_kp, aim_pitch_kd, p_torq_cal);
+                    MitCtrl(0x2, PITCH_BACK_POS, PITCH02_HOLD_KP, PITCH02_HOLD_KD, MIT_TORQ_BACK02_AIM);
+                    man_yaw_target = Gimbal_YawTarget();
+                    MitCtrl(0x3, man_yaw_target, man_yaw_kp, man_yaw_kd, 0.0f);
+                    if (status != last_status)
+                    {
+                        if (status == 2)      gimbal_mode = GIMBAL_MODE_BACK2FRONT;
+                        else if (status == 0) gimbal_mode = GIMBAL_MODE_ZERO;
+                    }
+                    break;
+                }
 #if GIMBAL_USE_AIM
                 {
                     uint32_t now = HAL_GetTick();
